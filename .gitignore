@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.DS_Store
+outputs/
+*.blend1
+*.mp4
+*.webm
+*.png
