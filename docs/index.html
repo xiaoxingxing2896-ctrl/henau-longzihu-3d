@@ -361,7 +361,10 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'hi
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
+renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+let reflDirty = true;
+let lastCamSig = '';
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.92;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -942,6 +945,8 @@ function updateEnvironment(forcePMREM = false) {
     state.lastEnvHour = state.hour;
     state.lastEnvWeather = state.weather;
   }
+  renderer.shadowMap.needsUpdate = true;
+  reflDirty = true;
 }
 
 // Load real Colab Draco GLB and perform hydration + instancing + planar reflector upgrade
@@ -1049,6 +1054,13 @@ gltfLoader.load(
     scene.add(instGroup);
 
     updateEnvironment(true);
+    renderer.shadowMap.needsUpdate = true;
+    reflDirty = true;
+
+    const qp = new URLSearchParams(location.search);
+    if (qp.get('preset')) applyPreset(qp.get('preset'), true);
+    if (qp.get('time') !== null && !Number.isNaN(Number(qp.get('time')))) setTime(Number(qp.get('time')));
+    if (qp.get('weather') && WEATHER_DEFS[qp.get('weather')]) setWeather(qp.get('weather'));
 
     state.ready = true;
     ldFill.style.width = '100%';
@@ -1137,6 +1149,7 @@ function applyPreset(id, instant = false) {
 
   camera.fov = p.fov;
   camera.updateProjectionMatrix();
+  reflDirty = true;
   if (instant) {
     camera.position.set(...p.eye);
     controls.target.set(...p.tgt);
@@ -1288,7 +1301,9 @@ document.getElementById('btn-rec').onclick = () => {
 };
 
 // Collapse panel automatically on narrow phone screens
-if (window.innerWidth <= 680) document.getElementById('panel').classList.add('collapsed');
+const _initQ = new URLSearchParams(location.search);
+if (window.innerWidth <= 680 || _initQ.get('panel') === '0') document.getElementById('panel').classList.add('collapsed');
+if (_initQ.get('gallery') === '1') document.getElementById('gallery').classList.add('open');
 
 window.addEventListener('resize', () => {
   const w = window.innerWidth, h = window.innerHeight;
@@ -1297,6 +1312,7 @@ window.addEventListener('resize', () => {
   renderer.setSize(w, h);
   composer.setSize(w, h);
   bloomPass.setSize(w, h);
+  reflDirty = true;
 });
 
 // Debug/QA handle
@@ -1352,10 +1368,18 @@ function animate() {
     pGeo.attributes.position.needsUpdate = true;
   }
 
-  if (state.ready) {
-    renderPlanarReflection();
+  const galOpen = document.getElementById('gallery').classList.contains('open');
+  if (!galOpen) {
+    if (state.ready) {
+      const camSig = `${camera.position.x.toFixed(2)},${camera.position.y.toFixed(2)},${camera.position.z.toFixed(2)},${controls.target.x.toFixed(2)},${controls.target.y.toFixed(2)},${controls.target.z.toFixed(2)},${camera.fov.toFixed(1)}`;
+      if (reflDirty || camSig !== lastCamSig) {
+        renderPlanarReflection();
+        reflDirty = false;
+        lastCamSig = camSig;
+      }
+    }
+    composer.render();
   }
-  composer.render();
 
   fpsFrames++;
   fpsTime += dt;
