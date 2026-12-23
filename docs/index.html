@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<title>河南农业大学龙子湖校区 · v3 影视级 3D 全景工坊</title>
+<title>河南农业大学龙子湖校区 · v4 影视级 3D 全景工坊</title>
 <link rel="icon" href="data:," />
 <style>
   :root {
@@ -206,8 +206,8 @@
 <div id="canvas-wrap"></div>
 
 <div id="loader">
-  <div class="ld-title">河南农业大学 · 龙子湖校区 3D v3</div>
-  <div class="ld-sub" id="ld-status">正在加载 Colab Cycles 烘焙高精度模型 (Draco GLB + Z18 真实卫星底图)…</div>
+  <div class="ld-title">河南农业大学 · 龙子湖校区 3D v4</div>
+  <div class="ld-sub" id="ld-status">正在加载 Colab Cycles v4 高精度模型 (Draco GLB + Z18 真实卫星底图)…</div>
   <div class="ld-bar"><div class="ld-fill" id="ld-fill"></div></div>
   <div class="ld-pct" id="ld-pct">0%</div>
 </div>
@@ -215,8 +215,8 @@
 <div class="brand">
   <div class="brand-dot"></div>
   <div>
-    <h1>河南农业大学 · 龙子湖校区 v3</h1>
-    <p>Z18 真实影像 · Planar 镜面水体/积水 · Colab 4K Cycles</p>
+    <h1>河南农业大学 · 龙子湖校区 v4</h1>
+    <p>Z18 真实影像 · 东区庭院/道路步道/卫星林木 · Colab 4K Cycles</p>
   </div>
 </div>
 
@@ -266,7 +266,7 @@
       <button class="chip" id="btn-shot">截图</button>
       <button class="chip" id="btn-rec">录屏</button>
     </div>
-    <div class="hint">拖拽旋转 · 滚轮/双指缩放 · 右键平移<br/>模型：henau_longzihu_v3.glb (7.73 MB Draco)</div>
+    <div class="hint">拖拽旋转 · 滚轮/双指缩放 · 右键平移<br/>模型：henau_longzihu_v4.glb (8.42 MB Draco)</div>
   </div>
 </aside>
 
@@ -275,12 +275,12 @@
 <section id="gallery" aria-label="4K Cycles 成片画廊">
   <div class="gal-hd">
     <div>
-      <h2>Colab GPU · 4K Cycles 光追成片 (3840×2160 · 128 spp)</h2>
+      <h2>Colab GPU · v4 4K Cycles 光追成片 (3840×2160 · 128 spp)</h2>
       <p>基于 Esri Z18 真实正射卫星底图与 Blender 4.2.3 LTS 离线路径追踪渲染 · Cloudflare R2 边缘直出</p>
     </div>
     <div class="gal-links">
-      <a class="primary" href="/colab-outputs/henau_longzihu_v3.glb" download>下载 GLB (7.7 MB)</a>
-      <a href="/colab-outputs/henau_longzihu_v3.blend" download>下载 .blend (48.6 MB)</a>
+      <a class="primary" href="/colab-outputs/henau_longzihu_v4.glb" download>下载 GLB (8.4 MB)</a>
+      <a href="/colab-outputs/henau_longzihu_v4.blend" download>下载 .blend (59.7 MB)</a>
       <button class="gal-close" id="btn-close-gallery">关闭</button>
     </div>
   </div>
@@ -309,7 +309,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-const DEFAULT_GLB_URL = '/colab-outputs/henau_longzihu_v3.glb';
+const DEFAULT_GLB_URL = '/colab-outputs/henau_longzihu_v4.glb';
 
 // 10 Camera Presets converted from Blender Z-up (x, y, z) -> Three.js Y-up (x, z, -y)
 const PRESETS = [
@@ -336,7 +336,7 @@ const WEATHER_DEFS = {
 
 const GALLERY_ITEMS = [
   { file: 'aerial_hero_dji_clear_1525.png', title: '航拍全景 · DJI 视角', meta: '15:15 晴 · 4K 128spp' },
-  { file: 'east_dorms_canteens_clear_1525.png', title: '东区宿舍庭院 · 食堂与运动场', meta: '15:15 晴 · v4 新增机位', v4Only: true },
+  { file: 'east_dorms_canteens_clear_1525.png', title: '东区宿舍庭院 · 食堂与运动场', meta: '15:15 晴 · v4 新增机位' },
   { file: 'longzi_golden_clear_1764.png', title: '龙子湖金辉 · 第二实验楼', meta: '17:39 晴 · 4K 128spp' },
   { file: 'library_mirror_blue_clear_1875.png', title: '镜湖蓝调 · 图书馆穹顶', meta: '18:45 晴 · 4K 128spp' },
   { file: 'fanta_rainy_night_heavy_rain_2050.png', title: '繁塔雨夜 · 蓝色水渠倒影', meta: '20:30 暴雨 · 4K 128spp' },
@@ -988,7 +988,8 @@ const ldStatus = document.getElementById('ld-status');
 
 async function startLoad() {
   let glbUrl = DEFAULT_GLB_URL;
-  let hasV4 = false;
+  let hasV4 = true;
+  window.__henau_hasV4 = true;
   try {
     const resp = await fetch('/api/colab-list');
     if (resp.ok) {
