@@ -2870,6 +2870,156 @@ def update_lighting_and_weather(hour, weather, wetness_ov, rain_ov, fog_ov, worl
             rain_obj.rotation_euler = (0.0, 0.0, 0.0)
 
 
+def _measure_png_luma(png_path):
+    """Return (mean_luma, max_luma) in [0, 1] using pure Blender API (~4,000 sampled pixels)."""
+    img = bpy.data.images.load(png_path, check_existing=False)
+    try:
+        total_floats = len(img.pixels)
+        if total_floats < 4:
+            return 0.0, 0.0
+        n_px = total_floats // 4
+        step = max(1, n_px // 4000)
+        import array
+        try:
+            buf = array.array("f", [0.0]) * total_floats
+            img.pixels.foreach_get(buf)
+            src = buf
+        except Exception:
+            src = img.pixels
+        sum_l = 0.0
+        max_l = 0.0
+        cnt = 0
+        for i in range(0, n_px, step):
+            base = i * 4
+            luma = 0.2126 * src[base] + 0.7152 * src[base + 1] + 0.0722 * src[base + 2]
+            if luma > max_l:
+                max_l = luma
+            sum_l += luma
+            cnt += 1
+        return (sum_l / cnt if cnt else 0.0), max_l
+    finally:
+        bpy.data.images.remove(img)
+
+
+def _apply_cycles_profile(backend, denoiser_mode, oidn_gpu):
+    """Configure Cycles GPU backend and denoiser profile; never uses broken OptiX denoiser on Colab Linux."""
+    scene = bpy.context.scene
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    try:
+        prefs.compute_device_type = backend
+        prefs.get_devices()
+        gpus = [d for d in prefs.devices if d.type == backend]
+        if not gpus:
+            return False
+        for d in prefs.devices:
+            d.use = d.type == backend
+        scene.cycles.device = "GPU"
+    except Exception as e:
+        print(f"[Cycles] Backend {backend} unavailable: {e}")
+        return False
+
+    if denoiser_mode == "NONE":
+        scene.cycles.use_denoising = False
+    else:
+        scene.cycles.use_denoising = True
+        try:
+            scene.cycles.denoiser = "OPENIMAGEDENOISE"
+        except Exception as e:
+            print(f"[Cycles] OIDN unavailable: {e}")
+        try:
+            scene.cycles.denoising_input_passes = "RGB_ALBEDO_NORMAL"
+        except Exception:
+            pass
+        try:
+            scene.cycles.denoising_use_gpu = bool(oidn_gpu)
+        except Exception:
+            pass
+    return True
+
+
+def calibrate_gpu_render_backend(cams, world_refs, dyn, lights, rain_obj, out_dir):
+    """Run a tiny raw-pass (use_nodes=False) probe to verify GPU raytracing + denoiser produce bright frames."""
+    scene = bpy.context.scene
+    if scene.cycles.device != "GPU":
+        return
+
+    probe_path = os.path.join(out_dir, "_gpu_preflight_probe.png")
+    orig_cam = scene.camera
+    orig_nodes = scene.use_nodes
+    orig_rx = scene.render.resolution_x
+    orig_ry = scene.render.resolution_y
+    orig_samples = scene.cycles.samples
+    orig_fp = scene.render.filepath
+
+    profiles = [
+        ("OPTIX", "OPENIMAGEDENOISE", True),
+        ("OPTIX", "OPENIMAGEDENOISE", False),
+        ("CUDA", "OPENIMAGEDENOISE", True),
+        ("CUDA", "OPENIMAGEDENOISE", False),
+        ("CUDA", "NONE", False),
+    ]
+    probe_cam = cams["aerial_hero_dji"]
+    passed = False
+    try:
+        scene.camera = probe_cam
+        update_lighting_and_weather(15.25, "clear", -1, -1, -1, world_refs, dyn, lights, rain_obj=rain_obj, active_cam=probe_cam)
+        scene.use_nodes = False  # Critical: disable Mist compositor so it cannot mask a black raw Image pass!
+        scene.render.resolution_x = 160
+        scene.render.resolution_y = 90
+        scene.cycles.samples = 8
+        scene.render.filepath = probe_path
+
+        for backend, den_mode, oidn_gpu in profiles:
+            if not _apply_cycles_profile(backend, den_mode, oidn_gpu):
+                continue
+            try:
+                if os.path.exists(probe_path):
+                    os.remove(probe_path)
+                bpy.ops.render.render(write_still=True)
+                mean_l, max_l = _measure_png_luma(probe_path)
+                label = f"{backend} + {den_mode}(gpu={oidn_gpu})"
+                if mean_l >= 0.05 and max_l >= 0.30:
+                    print(f"[Preflight] PASS {label}: mean_luma={mean_l:.4f}, max_luma={max_l:.4f}")
+                    passed = True
+                    break
+                print(f"[Preflight] REJECT {label}: mean_luma={mean_l:.4f}, max_luma={max_l:.4f} (too dark)")
+            except Exception as e:
+                print(f"[Preflight] FAIL {backend}/{den_mode}(gpu={oidn_gpu}): {e}")
+    finally:
+        if os.path.exists(probe_path):
+            try:
+                os.remove(probe_path)
+            except Exception:
+                pass
+        scene.use_nodes = orig_nodes
+        scene.render.resolution_x = orig_rx
+        scene.render.resolution_y = orig_ry
+        scene.cycles.samples = orig_samples
+        scene.camera = orig_cam
+        scene.render.filepath = orig_fp
+
+    if not passed:
+        raise RuntimeError("[Preflight] All GPU Cycles profiles produced dark/black frames; aborting render!")
+
+
+def _assert_render_bright(out_png, hour):
+    """Fail immediately before manifest/upload if a rendered still is black or collapsed."""
+    mean_l, max_l = _measure_png_luma(out_png)
+    print(f"[QA] {os.path.basename(out_png)}: mean_luma={mean_l:.4f}, max_luma={max_l:.4f}")
+    is_night = (hour >= 19.5 or hour <= 6.0)
+    if is_night:
+        ok = (max_l >= 0.45 and mean_l >= 0.012)
+        rule = "max>=0.45 & mean>=0.012"
+    else:
+        ok = (max_l >= 0.35 and mean_l >= 0.045)
+        rule = "max>=0.35 & mean>=0.045"
+    if not ok:
+        raise RuntimeError(
+            f"[QA] Black/underexposed render detected in {os.path.basename(out_png)} "
+            f"(mean={mean_l:.4f}, max={max_l:.4f}, expected {rule})!"
+        )
+
+
 def configure_render(res_str, samples, fast_preview, a100_optix, out_dir):
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
@@ -2902,36 +3052,23 @@ def configure_render(res_str, samples, fast_preview, a100_optix, out_dir):
         scene.cycles.transmission_bounces = 6
         scene.cycles.transparent_max_bounces = 16
 
-    prefs = bpy.context.preferences.addons["cycles"].preferences
     gpu_ok = False
     chosen_backend = None
     for backend in ("OPTIX", "CUDA"):
-        try:
-            prefs.compute_device_type = backend
-            prefs.get_devices()
-            gpus = [d for d in prefs.devices if d.type == backend]
-            if gpus:
-                for d in prefs.devices:
-                    d.use = d.type == backend
-                scene.cycles.device = "GPU"
-                chosen_backend = backend
-                print(f"[Cycles] GPU enabled: {backend} ({len(gpus)} device(s))")
-                gpu_ok = True
-                break
-        except Exception:
-            continue
+        if _apply_cycles_profile(backend, "OPENIMAGEDENOISE", oidn_gpu=True):
+            chosen_backend = backend
+            gpu_ok = True
+            print(f"[Cycles] GPU enabled: {backend} raytracing + OPENIMAGEDENOISE (gpu=True)")
+            break
     if not gpu_ok:
         scene.cycles.device = "CPU"
-        print("[Cycles] No GPU detected; running on CPU.")
-    try:
-        if a100_optix and chosen_backend == "OPTIX":
-            scene.cycles.denoiser = "OPTIX"
-            scene.cycles.denoising_input_passes = "RGB_ALBEDO_NORMAL"
-            print("[Cycles] OptiX RGB_ALBEDO_NORMAL denoiser active.")
-        else:
+        try:
             scene.cycles.denoiser = "OPENIMAGEDENOISE"
-    except Exception:
-        pass
+            scene.cycles.denoising_input_passes = "RGB_ALBEDO_NORMAL"
+            scene.cycles.denoising_use_gpu = False
+        except Exception:
+            pass
+        print("[Cycles] No GPU detected; running on CPU with OPENIMAGEDENOISE (cpu).")
     os.makedirs(out_dir, exist_ok=True)
 
 
@@ -3104,6 +3241,7 @@ def main():
     lights = build_foliage_and_lamps(data, mats, th, col_fol, col_lgt)
     rain_obj = build_rain_streaks_mesh(mats, col_env)
     cams = create_cameras()
+    calibrate_gpu_render_backend(cams, world_refs, dyn, lights, rain_obj, args.out_dir)
 
     rendered = []
     if args.showcase:
@@ -3114,6 +3252,7 @@ def main():
             out_png = os.path.join(args.out_dir, f"{sname}_{wt}_{int(hr*100):04d}.png")
             bpy.context.scene.render.filepath = out_png
             bpy.ops.render.render(write_still=True)
+            _assert_render_bright(out_png, hr)
             print(f"[Render] Finished {out_png}")
             rendered.append(os.path.basename(out_png))
         update_lighting_and_weather(15.25, "clear", -1, -1, -1, world_refs, dyn, lights, rain_obj=rain_obj, active_cam=cams["aerial_hero_dji"])
@@ -3146,6 +3285,7 @@ def main():
                 out_png = os.path.join(args.out_dir, f"{sname}_{args.weather}_{int(args.time*100):04d}.png")
                 bpy.context.scene.render.filepath = out_png
                 bpy.ops.render.render(write_still=True)
+                _assert_render_bright(out_png, args.time)
                 print(f"[Render] Finished {out_png}")
                 rendered.append(os.path.basename(out_png))
 

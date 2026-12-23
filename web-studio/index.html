@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<title>河南农业大学龙子湖校区 · v4 影视级 3D 全景工坊</title>
+<title>河南农业大学龙子湖校区 · v5 A100 影视级 3D 全景工坊</title>
 <link rel="icon" href="data:," />
 <style>
   :root {
@@ -206,8 +206,8 @@
 <div id="canvas-wrap"></div>
 
 <div id="loader">
-  <div class="ld-title">河南农业大学 · 龙子湖校区 3D v4</div>
-  <div class="ld-sub" id="ld-status">正在加载 Colab Cycles v4 高精度模型 (Draco GLB + Z18 真实卫星底图)…</div>
+  <div class="ld-title">河南农业大学 · 龙子湖校区 3D v5 A100</div>
+  <div class="ld-sub" id="ld-status">正在加载 Colab A100 v5 高精度模型 (9.29 MB Draco GLB + 2K PBR + Z18 卫片)…</div>
   <div class="ld-bar"><div class="ld-fill" id="ld-fill"></div></div>
   <div class="ld-pct" id="ld-pct">0%</div>
 </div>
@@ -215,8 +215,8 @@
 <div class="brand">
   <div class="brand-dot"></div>
   <div>
-    <h1>河南农业大学 · 龙子湖校区 v4</h1>
-    <p>Z18 真实影像 · 东区庭院/道路步道/卫星林木 · Colab 4K Cycles</p>
+    <h1>河南农业大学 · 龙子湖校区 v5 A100</h1>
+    <p>2K PBR · 植物学叶簇 · 三拱南大门/南苑餐厅 · A100 OptiX</p>
   </div>
 </div>
 
@@ -267,7 +267,7 @@
       <button class="chip" id="btn-shot">截图</button>
       <button class="chip" id="btn-rec">录屏</button>
     </div>
-    <div class="hint">拖拽旋转 · 滚轮/双指缩放 · 右键平移<br/>模型：henau_longzihu_v4.glb (8.42 MB Draco)</div>
+    <div class="hint">拖拽旋转 · 滚轮/双指缩放 · 右键平移<br/>模型：henau_longzihu_v5.glb (9.29 MB Draco)</div>
   </div>
 </aside>
 
@@ -276,12 +276,12 @@
 <section id="gallery" aria-label="4K Cycles 成片画廊">
   <div class="gal-hd">
     <div>
-      <h2 id="gal-title">Colab GPU · v4 4K Cycles 光追成片 (3840×2160 · 128 spp)</h2>
-      <p id="gal-sub">基于 Esri Z18 真实正射卫星底图与 Blender 4.2.3 LTS 离线路径追踪渲染 · Cloudflare R2 边缘直出</p>
+      <h2 id="gal-title">Colab A100 · v5 4K Cycles OptiX 光追成片 (3840×2160 · 256 spp)</h2>
+      <p id="gal-sub">基于 2K PBR 材质、Esri Z18 正射底图与 Blender 4.2.3 LTS A100 OptiX 渲染 · Cloudflare R2 边缘直出</p>
     </div>
     <div class="gal-links">
-      <a class="primary" href="/colab-outputs/henau_longzihu_v4.glb" download>下载 GLB (8.4 MB)</a>
-      <a href="/colab-outputs/henau_longzihu_v4.blend" download>下载 .blend (59.7 MB)</a>
+      <a class="primary" href="/colab-outputs/henau_longzihu_v5.glb" download>下载 GLB (9.29 MB)</a>
+      <a href="/colab-outputs/henau_longzihu_v5_a100.blend" download>下载 .blend (110.8 MB)</a>
       <button class="gal-close" id="btn-close-gallery">关闭</button>
     </div>
   </div>
@@ -310,7 +310,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-const DEFAULT_GLB_URL = '/colab-outputs/henau_longzihu_v4.glb';
+const DEFAULT_GLB_URL = '/colab-outputs/henau_longzihu_v5.glb';
 
 // 13 Camera Presets converted from Blender Z-up (x, y, z) -> Three.js Y-up (x, z, -y)
 const PRESETS = [
@@ -340,14 +340,14 @@ const WEATHER_DEFS = {
 };
 
 const GALLERY_ITEMS = [
-  { file: 'aerial_hero_dji_clear_1525.png', title: '航拍全景 · DJI 视角', meta: '15:15 晴 · 4K' },
-  { file: 'south_gate_rainy_rainy_day_1430.png', title: '南大门 · 三拱雨天倒影', meta: '14:18 雨天 · v5 A100', v5Only: true },
-  { file: 'mirror_lake_rainy_rainy_day_1430.png', title: '镜湖雨景 · 驳岸与宝瓶栏杆', meta: '14:18 雨天 · v5 A100', v5Only: true },
-  { file: 'nanyuan_canteen_rainy_rainy_day_1775.png', title: '南苑餐厅 · 格栅招牌与商铺倒影', meta: '17:45 雨天 · v5 A100', v5Only: true },
-  { file: 'east_dorms_canteens_clear_1525.png', title: '东区宿舍庭院 · 食堂与运动场', meta: '15:15 晴 · 4K' },
-  { file: 'longzi_golden_clear_1764.png', title: '龙子湖金辉 · 第二实验楼', meta: '17:39 晴 · 4K' },
-  { file: 'library_mirror_blue_clear_1875.png', title: '镜湖蓝调 · 图书馆穹顶', meta: '18:45 晴 · 4K' },
-  { file: 'fanta_rainy_night_heavy_rain_2050.png', title: '繁塔雨夜 · 蓝色水渠倒影', meta: '20:30 暴雨 · 4K' },
+  { file: 'aerial_hero_dji_clear_1525.png', title: '航拍全景 · DJI 视角', meta: '15:15 晴 · 4K 256spp · v5 A100' },
+  { file: 'south_gate_rainy_rainy_day_1430.png', title: '南大门 · 三拱雨天倒影', meta: '14:18 雨天 · 4K 256spp · v5 A100', v5Only: true },
+  { file: 'mirror_lake_rainy_rainy_day_1430.png', title: '镜湖雨景 · 驳岸与宝瓶栏杆', meta: '14:18 雨天 · 4K 256spp · v5 A100', v5Only: true },
+  { file: 'nanyuan_canteen_rainy_rainy_day_1775.png', title: '南苑餐厅 · 格栅招牌与商铺倒影', meta: '17:45 雨天 · 4K 256spp · v5 A100', v5Only: true },
+  { file: 'east_dorms_canteens_clear_1525.png', title: '东区宿舍庭院 · 食堂与运动场', meta: '15:15 晴 · 4K 256spp · v5 A100' },
+  { file: 'longzi_golden_clear_1764.png', title: '龙子湖金辉 · 第二实验楼', meta: '17:39 晴 · 4K 256spp · v5 A100' },
+  { file: 'library_mirror_blue_clear_1875.png', title: '镜湖蓝调 · 图书馆穹顶', meta: '18:45 晴 · 4K 256spp · v5 A100' },
+  { file: 'fanta_rainy_night_heavy_rain_2050.png', title: '繁塔雨夜 · 蓝色水渠倒影', meta: '20:30 暴雨 · 4K 256spp · v5 A100' },
   { file: 'admin_twilight_light_rain_1835.png', title: '行政综合楼 · 暮色雨后', meta: '18:21 小雨 · v4', v4Only: true },
 ];
 
@@ -1004,7 +1004,7 @@ function updateEnvironment(forcePMREM = false) {
   const emWin = night * 3.8 + (isRainy ? 1.1 : 0);
   if (hydratedMats.HENAU_RoomWarm) hydratedMats.HENAU_RoomWarm.emissiveIntensity = emWin;
   if (hydratedMats.HENAU_RoomCool) hydratedMats.HENAU_RoomCool.emissiveIntensity = emWin * 0.78;
-  if (hydratedMats.HENAU_CanteenGlass) hydratedMats.HENAU_CanteenGlass.emissiveIntensity = night * 2.8 + (isRainy ? 1.2 : 0);
+  if (hydratedMats.HENAU_CanteenGlass) hydratedMats.HENAU_CanteenGlass.emissiveIntensity = night * 2.8 + (isRainy ? 0.22 : 0);
   if (hydratedMats.HENAU_NanyuanSign) hydratedMats.HENAU_NanyuanSign.emissiveIntensity = night * 5.2 + (isRainy ? 2.8 : 0.45);
   if (hydratedMats.HENAU_RetailStrip) hydratedMats.HENAU_RetailStrip.emissiveIntensity = night * 3.6 + (isRainy ? 2.0 : 0.35);
   if (hydratedMats.HENAU_Skylight) hydratedMats.HENAU_Skylight.emissiveIntensity = night * 1.15;
@@ -1074,8 +1074,8 @@ const ldStatus = document.getElementById('ld-status');
 
 async function startLoad() {
   let glbUrl = DEFAULT_GLB_URL;
-  let verTag = 'v4';
-  window.__henau_ver = 'v4';
+  let verTag = 'v5';
+  window.__henau_ver = 'v5';
   try {
     const resp = await fetch('/api/colab-list');
     if (resp.ok) {
@@ -1091,6 +1091,7 @@ async function startLoad() {
         const blendName = hasV5 ? 'henau_longzihu_v5_a100.blend' : 'henau_longzihu_v4.blend';
         glbUrl = `/colab-outputs/${glbName}`;
         const glbMb = (itemMap.get(glbName).size / 1048576).toFixed(2);
+        document.title = hasV5 ? '河南农业大学龙子湖校区 · v5 A100 影视级 3D 全景工坊' : '河南农业大学龙子湖校区 · v4 影视级 3D 全景工坊';
         const brandH1 = document.querySelector('.brand h1');
         if (brandH1) brandH1.textContent = hasV5 ? '河南农业大学 · 龙子湖校区 v5 A100' : '河南农业大学 · 龙子湖校区 v4';
         const brandP = document.querySelector('.brand p');
@@ -1137,6 +1138,13 @@ async function startLoad() {
       const treePalette = [
         new THREE.Color(0x98b57d), new THREE.Color(0xa6c486), new THREE.Color(0x88a872),
         new THREE.Color(0xb2cc8c), new THREE.Color(0x7c9c6b),
+      ];
+      const texturedGreenPalette = [
+        new THREE.Color(0xffffff), new THREE.Color(0xf2f7eb), new THREE.Color(0xe8f2e0),
+        new THREE.Color(0xf7f5e8), new THREE.Color(0xe2ecd8),
+      ];
+      const texturedAutumnPalette = [
+        new THREE.Color(0xffffff), new THREE.Color(0xffe9d6), new THREE.Color(0xf7dcc6),
       ];
 
       root.traverse((obj) => {
@@ -1204,7 +1212,12 @@ async function startLoad() {
         for (let i = 0; i < bucket.matrices.length; i++) {
           im.setMatrixAt(i, bucket.matrices[i]);
           if (bucket.isLeaf) {
-            im.setColorAt(i, treePalette[i % treePalette.length]);
+            if (bucket.mat.map) {
+              const pal = bucket.mat.name === 'HENAU_AutumnLeaf' ? texturedAutumnPalette : texturedGreenPalette;
+              im.setColorAt(i, pal[i % pal.length]);
+            } else {
+              im.setColorAt(i, treePalette[i % treePalette.length]);
+            }
           }
         }
         im.instanceMatrix.needsUpdate = true;
