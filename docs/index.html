@@ -241,6 +241,7 @@
     <div class="chip-grid-3" id="weather-grid">
       <button class="chip active" data-wt="clear">晴朗</button>
       <button class="chip" data-wt="overcast">阴天</button>
+      <button class="chip" data-wt="rainy_day">雨天</button>
       <button class="chip" data-wt="light_rain">小雨</button>
       <button class="chip" data-wt="heavy_rain">暴雨</button>
       <button class="chip" data-wt="mist">晨雾</button>
@@ -275,8 +276,8 @@
 <section id="gallery" aria-label="4K Cycles 成片画廊">
   <div class="gal-hd">
     <div>
-      <h2>Colab GPU · v4 4K Cycles 光追成片 (3840×2160 · 128 spp)</h2>
-      <p>基于 Esri Z18 真实正射卫星底图与 Blender 4.2.3 LTS 离线路径追踪渲染 · Cloudflare R2 边缘直出</p>
+      <h2 id="gal-title">Colab GPU · v4 4K Cycles 光追成片 (3840×2160 · 128 spp)</h2>
+      <p id="gal-sub">基于 Esri Z18 真实正射卫星底图与 Blender 4.2.3 LTS 离线路径追踪渲染 · Cloudflare R2 边缘直出</p>
     </div>
     <div class="gal-links">
       <a class="primary" href="/colab-outputs/henau_longzihu_v4.glb" download>下载 GLB (8.4 MB)</a>
@@ -311,9 +312,12 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const DEFAULT_GLB_URL = '/colab-outputs/henau_longzihu_v4.glb';
 
-// 10 Camera Presets converted from Blender Z-up (x, y, z) -> Three.js Y-up (x, z, -y)
+// 13 Camera Presets converted from Blender Z-up (x, y, z) -> Three.js Y-up (x, z, -y)
 const PRESETS = [
   { id: 'aerial_hero_dji', label: '航拍全景', eye: [-295, 118, 405], tgt: [65, 16, -95], fov: 44 },
+  { id: 'south_gate_rainy', label: '南门雨景', eye: [94, 2.2, 448], tgt: [71, 6.2, 408], fov: 53 },
+  { id: 'mirror_lake_rainy', label: '镜湖雨景', eye: [108, 3.8, -76], tgt: [-12, 14.5, -148], fov: 44 },
+  { id: 'nanyuan_canteen_rainy', label: '南苑餐厅雨景', eye: [431, 2.3, 74], tgt: [458, 9.8, 33], fov: 59 },
   { id: 'east_dorms_canteens', label: '东区宿舍食堂', eye: [275, 108, 210], tgt: [455, 10, -90], fov: 46 },
   { id: 'central_park_walkways', label: '中心公园步道', eye: [-135, 58, 205], tgt: [-35, 6, -18], fov: 49 },
   { id: 'longzi_golden', label: '龙子湖金辉', eye: [-810, 13.5, 378], tgt: [-365, 19, 365], fov: 37 },
@@ -328,6 +332,7 @@ const PRESETS = [
 const WEATHER_DEFS = {
   clear:      { label: '晴朗', wet: 0.04, rain: 0.00, fog: 0.12, cloud: 0.10, snow: 0 },
   overcast:   { label: '阴天', wet: 0.16, rain: 0.00, fog: 0.28, cloud: 0.78, snow: 0 },
+  rainy_day:  { label: '雨天', wet: 0.94, rain: 0.55, fog: 0.34, cloud: 0.94, snow: 0 },
   light_rain: { label: '小雨', wet: 0.76, rain: 0.42, fog: 0.36, cloud: 0.88, snow: 0 },
   heavy_rain: { label: '暴雨', wet: 0.96, rain: 0.92, fog: 0.48, cloud: 0.96, snow: 0 },
   mist:       { label: '晨雾', wet: 0.28, rain: 0.00, fog: 0.72, cloud: 0.55, snow: 0 },
@@ -335,12 +340,15 @@ const WEATHER_DEFS = {
 };
 
 const GALLERY_ITEMS = [
-  { file: 'aerial_hero_dji_clear_1525.png', title: '航拍全景 · DJI 视角', meta: '15:15 晴 · 4K 128spp' },
-  { file: 'east_dorms_canteens_clear_1525.png', title: '东区宿舍庭院 · 食堂与运动场', meta: '15:15 晴 · v4 新增机位' },
-  { file: 'longzi_golden_clear_1764.png', title: '龙子湖金辉 · 第二实验楼', meta: '17:39 晴 · 4K 128spp' },
-  { file: 'library_mirror_blue_clear_1875.png', title: '镜湖蓝调 · 图书馆穹顶', meta: '18:45 晴 · 4K 128spp' },
-  { file: 'fanta_rainy_night_heavy_rain_2050.png', title: '繁塔雨夜 · 蓝色水渠倒影', meta: '20:30 暴雨 · 4K 128spp' },
-  { file: 'admin_twilight_light_rain_1835.png', title: '行政综合楼 · 暮色雨后', meta: '18:21 小雨 · 4K 128spp' },
+  { file: 'aerial_hero_dji_clear_1525.png', title: '航拍全景 · DJI 视角', meta: '15:15 晴 · 4K' },
+  { file: 'south_gate_rainy_rainy_day_1430.png', title: '南大门 · 三拱雨天倒影', meta: '14:18 雨天 · v5 A100', v5Only: true },
+  { file: 'mirror_lake_rainy_rainy_day_1430.png', title: '镜湖雨景 · 驳岸与宝瓶栏杆', meta: '14:18 雨天 · v5 A100', v5Only: true },
+  { file: 'nanyuan_canteen_rainy_rainy_day_1775.png', title: '南苑餐厅 · 格栅招牌与商铺倒影', meta: '17:45 雨天 · v5 A100', v5Only: true },
+  { file: 'east_dorms_canteens_clear_1525.png', title: '东区宿舍庭院 · 食堂与运动场', meta: '15:15 晴 · 4K' },
+  { file: 'longzi_golden_clear_1764.png', title: '龙子湖金辉 · 第二实验楼', meta: '17:39 晴 · 4K' },
+  { file: 'library_mirror_blue_clear_1875.png', title: '镜湖蓝调 · 图书馆穹顶', meta: '18:45 晴 · 4K' },
+  { file: 'fanta_rainy_night_heavy_rain_2050.png', title: '繁塔雨夜 · 蓝色水渠倒影', meta: '20:30 暴雨 · 4K' },
+  { file: 'admin_twilight_light_rain_1835.png', title: '行政综合楼 · 暮色雨后', meta: '18:21 小雨 · v4', v4Only: true },
 ];
 
 const state = {
@@ -511,7 +519,7 @@ function makeWaterShader(isCanal) {
       uSunDir: { value: new THREE.Vector3(0.4, 0.7, 0.3).normalize() },
       uSunCol: { value: new THREE.Color(0xfff0d0) },
       uSkyCol: { value: new THREE.Color(0x9fb8d8) },
-      uWaterTint: { value: new THREE.Color(isCanal ? 0x0b3352 : 0x0c2419) },
+      uWaterTint: { value: new THREE.Color(isCanal ? 0x0b3048 : 0x112416) },
       uFogCol: { value: new THREE.Color(0x9fb5cc) },
       uFogDensity: { value: 0.00028 },
     },
@@ -709,7 +717,14 @@ const particles = new THREE.Points(pGeo, pMat);
 particles.frustumCulled = false;
 scene.add(particles);
 
-// Hydrate exported glTF materials cleanly (procedural Cycles mats export blank white in glTF!)
+// Hydrate exported glTF materials cleanly (preserve v5 embedded PBR & RGBA leaf cutout maps, hydrate v4 procedural mats!)
+function tuneEmbeddedTex(tex, isSRGB = true) {
+  if (!tex) return;
+  if (isSRGB) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  tex.needsUpdate = true;
+}
+
 function hydrateMaterial(mat) {
   const name = mat.name || '';
   if (hydratedMats[name]) return hydratedMats[name];
@@ -717,11 +732,7 @@ function hydrateMaterial(mat) {
   let out = mat;
   if (name === 'HENAU_Terrain_Sat') {
     mat.color.setHex(0xffffff);
-    if (mat.map) {
-      mat.map.colorSpace = THREE.SRGBColorSpace;
-      mat.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-      mat.map.needsUpdate = true;
-    }
+    tuneEmbeddedTex(mat.map, true);
     mat.roughness = 0.90;
     mat.metalness = 0.0;
     out = mat;
@@ -738,20 +749,81 @@ function hydrateMaterial(mat) {
       side: THREE.FrontSide,
     });
   } else if (name === 'HENAU_Limestone') {
-    out = new THREE.MeshPhysicalMaterial({
-      name, color: 0xd4c3a6, roughness: 0.62, metalness: 0.0,
-      bumpMap: stoneBump, bumpScale: 0.14, clearcoat: 0, clearcoatRoughness: 0.16,
-    });
+    if (mat.map) {
+      tuneEmbeddedTex(mat.map, true);
+      tuneEmbeddedTex(mat.roughnessMap, false);
+      tuneEmbeddedTex(mat.normalMap, false);
+      out = new THREE.MeshPhysicalMaterial({
+        name, color: 0xffffff, map: mat.map, roughnessMap: mat.roughnessMap || null,
+        normalMap: mat.normalMap || null, roughness: mat.roughnessMap ? 1.0 : 0.58,
+        metalness: 0.0, clearcoat: 0, clearcoatRoughness: 0.14,
+      });
+    } else {
+      out = new THREE.MeshPhysicalMaterial({
+        name, color: 0xcbc6bd, roughness: 0.62, metalness: 0.0,
+        bumpMap: stoneBump, bumpScale: 0.14, clearcoat: 0, clearcoatRoughness: 0.16,
+      });
+    }
   } else if (name === 'HENAU_Trim') {
     out = new THREE.MeshPhysicalMaterial({
-      name, color: 0xe6dec9, roughness: 0.52, metalness: 0.0,
+      name, color: 0xe3dfd6, roughness: 0.52, metalness: 0.0,
       clearcoat: 0, clearcoatRoughness: 0.14,
     });
   } else if (name === 'HENAU_Slate') {
+    if (mat.map) {
+      tuneEmbeddedTex(mat.map, true);
+      tuneEmbeddedTex(mat.roughnessMap, false);
+      out = new THREE.MeshPhysicalMaterial({
+        name, color: 0xffffff, map: mat.map, roughnessMap: mat.roughnessMap || null,
+        roughness: mat.roughnessMap ? 1.0 : 0.38, metalness: 0.20, clearcoat: 0, clearcoatRoughness: 0.06,
+      });
+    } else {
+      out = new THREE.MeshPhysicalMaterial({
+        name, color: 0x222933, roughness: 0.42, metalness: 0.24,
+        clearcoat: 0, clearcoatRoughness: 0.08,
+      });
+    }
+  } else if (name === 'HENAU_DomeShell') {
     out = new THREE.MeshPhysicalMaterial({
-      name, color: 0x222933, roughness: 0.42, metalness: 0.24,
-      clearcoat: 0, clearcoatRoughness: 0.08,
+      name, color: 0x3c383b, roughness: 0.34, metalness: 0.34, clearcoat: 0, clearcoatRoughness: 0.08,
     });
+  } else if (name === 'HENAU_QuayWall') {
+    if (mat.map) {
+      tuneEmbeddedTex(mat.map, true);
+      tuneEmbeddedTex(mat.roughnessMap, false);
+      out = new THREE.MeshPhysicalMaterial({
+        name, color: 0xffffff, map: mat.map, roughnessMap: mat.roughnessMap || null,
+        roughness: mat.roughnessMap ? 1.0 : 0.68, metalness: 0.0, clearcoat: 0, clearcoatRoughness: 0.10,
+      });
+    } else {
+      out = new THREE.MeshPhysicalMaterial({ name, color: 0x6c6556, roughness: 0.68, clearcoat: 0, clearcoatRoughness: 0.10 });
+    }
+  } else if (name === 'HENAU_DormSandstone') {
+    if (mat.map) {
+      tuneEmbeddedTex(mat.map, true);
+      tuneEmbeddedTex(mat.roughnessMap, false);
+      out = new THREE.MeshPhysicalMaterial({
+        name, color: 0xffffff, map: mat.map, roughnessMap: mat.roughnessMap || null,
+        roughness: mat.roughnessMap ? 1.0 : 0.64, metalness: 0.0, clearcoat: 0, clearcoatRoughness: 0.14,
+      });
+    } else {
+      out = new THREE.MeshPhysicalMaterial({ name, color: 0xcec1a8, roughness: 0.64, clearcoat: 0, clearcoatRoughness: 0.14 });
+    }
+  } else if (name === 'HENAU_NanyuanSign' || name === 'HENAU_RetailStrip') {
+    tuneEmbeddedTex(mat.map, true);
+    tuneEmbeddedTex(mat.emissiveMap, true);
+    out = new THREE.MeshPhysicalMaterial({
+      name,
+      color: 0xffffff,
+      map: mat.map || null,
+      emissive: 0xffffff,
+      emissiveMap: mat.emissiveMap || mat.map || null,
+      emissiveIntensity: name === 'HENAU_NanyuanSign' ? 0.5 : 0.4,
+      roughness: name === 'HENAU_NanyuanSign' ? 0.28 : 0.18,
+      clearcoat: 0.45,
+    });
+  } else if (name === 'HENAU_Meadow') {
+    out = new THREE.MeshStandardMaterial({ name, color: 0x3f7826, roughness: 0.86 });
   } else if (name === 'HENAU_Bronze') {
     out = new THREE.MeshStandardMaterial({ name, color: 0x1e2025, roughness: 0.30, metalness: 0.68 });
   } else if (name === 'HENAU_RoomWarm') {
@@ -761,13 +833,13 @@ function hydrateMaterial(mat) {
   } else if (name === 'HENAU_RoomDark') {
     out = new THREE.MeshStandardMaterial({ name, color: 0x0c1016, roughness: 0.85 });
   } else if (name === 'HENAU_Skylight') {
-    out = new THREE.MeshPhysicalMaterial({ name, color: 0x226874, roughness: 0.12, metalness: 0.32, emissive: 0x65c8dc, emissiveIntensity: 0, clearcoat: 0.8 });
+    out = new THREE.MeshPhysicalMaterial({ name, color: 0x336d78, roughness: 0.08, metalness: 0.25, transparent: true, opacity: 0.72, emissive: 0x65c8dc, emissiveIntensity: 0, clearcoat: 1.0 });
   } else if (name === 'HENAU_CurtainGlass') {
     out = new THREE.MeshPhysicalMaterial({ name, color: 0x182c40, roughness: 0.08, metalness: 0.68, emissive: 0xf6cb7e, emissiveIntensity: 0, clearcoat: 1.0, envMapIntensity: 1.8 });
   } else if (name === 'HENAU_Dorm') {
-    out = new THREE.MeshStandardMaterial({ name, color: 0xc29c74, roughness: 0.68 });
+    out = new THREE.MeshStandardMaterial({ name, color: 0xc2b093, roughness: 0.68 });
   } else if (name === 'HENAU_Highrise') {
-    out = new THREE.MeshStandardMaterial({ name, color: 0xb2a08d, roughness: 0.64 });
+    out = new THREE.MeshStandardMaterial({ name, color: 0xb19a86, roughness: 0.64 });
   } else if (name === 'HENAU_Bark') {
     out = new THREE.MeshStandardMaterial({ name, color: 0x4a3525, roughness: 0.92 });
   } else if (name === 'HENAU_Boardwalk') {
@@ -782,16 +854,23 @@ function hydrateMaterial(mat) {
     out = new THREE.MeshStandardMaterial({ name, color: 0x22549b, roughness: 0.56 });
   } else if (name === 'HENAU_Horizon') {
     out = new THREE.MeshStandardMaterial({ name, color: 0x2a3328, roughness: 0.96 });
-  } else if (name === 'HENAU_PlaneLeaf') {
-    out = new THREE.MeshStandardMaterial({ name, color: 0x357024, roughness: 0.78 });
-  } else if (name === 'HENAU_OliveLeaf') {
-    out = new THREE.MeshStandardMaterial({ name, color: 0x477d28, roughness: 0.78 });
-  } else if (name === 'HENAU_WillowLeaf') {
-    out = new THREE.MeshStandardMaterial({ name, color: 0x4b8a2c, roughness: 0.76 });
-  } else if (name === 'HENAU_PineLeaf') {
-    out = new THREE.MeshStandardMaterial({ name, color: 0x204d21, roughness: 0.80 });
+  } else if (/^HENAU_(Plane|Olive|Willow|Pine|Autumn)Leaf$/.test(name)) {
+    const fallback = {
+      HENAU_PlaneLeaf: 0x357024, HENAU_OliveLeaf: 0x477d28,
+      HENAU_WillowLeaf: 0x4b8a2c, HENAU_PineLeaf: 0x204d21, HENAU_AutumnLeaf: 0x9f421a,
+    }[name] || 0x357024;
+    if (mat.map) {
+      tuneEmbeddedTex(mat.map, true);
+      out = new THREE.MeshStandardMaterial({
+        name, color: 0xffffff, map: mat.map,
+        alphaTest: 0.42, transparent: false, depthWrite: true,
+        side: THREE.DoubleSide, roughness: 0.68,
+      });
+    } else {
+      out = new THREE.MeshStandardMaterial({ name, color: fallback, roughness: 0.78 });
+    }
   } else if (name === 'HENAU_LampMetal') {
-    out = new THREE.MeshStandardMaterial({ name, color: 0x1e2126, roughness: 0.35, metalness: 0.65 });
+    out = new THREE.MeshStandardMaterial({ name, color: 0x14161a, roughness: 0.32, metalness: 0.72 });
   } else if (name === 'HENAU_LampGlobe') {
     out = new THREE.MeshStandardMaterial({ name, color: 0xffe4ad, roughness: 0.15, emissive: 0xffc56b, emissiveIntensity: 0.4 });
   } else if (name === 'HENAU_Footway') {
@@ -801,7 +880,7 @@ function hydrateMaterial(mat) {
   } else if (name === 'HENAU_LaneMark') {
     out = new THREE.MeshStandardMaterial({ name, color: 0xe6e6df, roughness: 0.56 });
   } else if (name === 'HENAU_DormTerracotta') {
-    out = new THREE.MeshPhysicalMaterial({ name, color: 0xb06c4a, roughness: 0.64, metalness: 0.0, clearcoat: 0, clearcoatRoughness: 0.16 });
+    out = new THREE.MeshPhysicalMaterial({ name, color: 0xae8c6c, roughness: 0.62, metalness: 0.0, clearcoat: 0, clearcoatRoughness: 0.16 });
   } else if (name === 'HENAU_CanteenGlass') {
     out = new THREE.MeshPhysicalMaterial({ name, color: 0x1a2a38, roughness: 0.08, metalness: 0.30, emissive: 0xffc970, emissiveIntensity: 0, clearcoat: 1.0, envMapIntensity: 1.9 });
   } else if (name === 'HENAU_SolarPanel') {
@@ -828,7 +907,6 @@ function computeSun(hour) {
   const cosAz = (Math.sin(decl) - Math.sin(lat) * sinE) / (Math.cos(lat) * Math.cos(elev) + 1e-6);
   let az = Math.acos(Math.max(-1, Math.min(1, cosAz)));
   if (ha > 0) az = 2 * Math.PI - az;
-  // Convert azimuth (0=North, clockwise) to Three.js Y-up (-Z North, +X East)
   const dir = new THREE.Vector3(
     Math.cos(elev) * Math.sin(az),
     Math.sin(elev),
@@ -843,9 +921,9 @@ function updateEnvironment(forcePMREM = false) {
   const wd = WEATHER_DEFS[state.weather];
   const { elevDeg, night, dir } = computeSun(state.hour);
   const cloud = wd.cloud;
+  const isRainyDay = state.weather === 'rainy_day';
   const dayK = Math.max(0, Math.min(1, (elevDeg + 8) / 26));
 
-  // Sky shader uniforms
   const su = sky.material.uniforms;
   const sunVec = dir.clone();
   if (sunVec.y < -0.18) sunVec.y = -0.18;
@@ -855,18 +933,19 @@ function updateEnvironment(forcePMREM = false) {
   su.mieDirectionalG.value = 0.78;
   su.sunPosition.value.copy(sunVec);
 
-  // Directional Sun/Moon light
   const warmth = Math.max(0, Math.min(1, (20 - elevDeg) / 20));
   const sunColor = new THREE.Color().setRGB(1.0, 1.0 - warmth * 0.30, 1.0 - warmth * 0.58);
   const moonDir = new THREE.Vector3(-0.35, 0.55, 0.45).normalize();
 
   if (night < 0.72 && elevDeg > -2.5) {
     sunLight.position.copy(dir).multiplyScalar(750);
-    sunLight.color.copy(sunColor);
-    sunLight.intensity = Math.max(0.12, 2.85 * (1 - cloud * 0.70) * Math.min(1, (elevDeg + 2.5) / 18));
-    hemiLight.color.setHex(0xb8d0ef).lerp(new THREE.Color(0xffb88c), warmth * 0.35);
-    hemiLight.groundColor.setHex(0x454a3b);
-    hemiLight.intensity = (0.38 + 0.55 * dayK) * (1 - cloud * 0.25);
+    sunLight.color.copy(isRainyDay ? new THREE.Color(0xdde4ec) : sunColor);
+    sunLight.intensity = isRainyDay
+      ? 0.45 * dayK
+      : Math.max(0.12, 2.85 * (1 - cloud * 0.70) * Math.min(1, (elevDeg + 2.5) / 18));
+    hemiLight.color.setHex(isRainyDay ? 0xcfd6de : 0xb8d0ef).lerp(new THREE.Color(0xffb88c), isRainyDay ? 0 : warmth * 0.35);
+    hemiLight.groundColor.setHex(isRainyDay ? 0x555956 : 0x454a3b);
+    hemiLight.intensity = isRainyDay ? (0.85 + 0.55 * dayK) : (0.38 + 0.55 * dayK) * (1 - cloud * 0.25);
   } else {
     sunLight.position.copy(moonDir).multiplyScalar(700);
     sunLight.color.setHex(0x6e8ec4);
@@ -876,20 +955,23 @@ function updateEnvironment(forcePMREM = false) {
     hemiLight.intensity = 0.42;
   }
 
-  // Sky horizon / fog color
   const fogCol = new THREE.Color(0xa6bdd4);
   if (night > 0.45) fogCol.setHex(0x091120);
+  else if (isRainyDay) fogCol.setHex(0xb8c0c8);
   else if (elevDeg < 11) fogCol.setHex(0xc89a78).lerp(new THREE.Color(0x1d2b44), Math.max(0, (1 - elevDeg / 11) * 0.65));
   else fogCol.lerp(new THREE.Color(0x8896a6), cloud * 0.65);
   if (wd.snow) fogCol.lerp(new THREE.Color(0xc8d2de), 0.5);
   scene.fog.color.copy(fogCol);
   scene.fog.density = 0.00018 + state.fog * 0.00125;
 
-  // Exposure & bloom tuning
   if (night > 0.45) {
     renderer.toneMappingExposure = 1.05;
     bloomPass.strength = 0.34 + state.rain * 0.14;
     bloomPass.threshold = 0.85;
+  } else if (isRainyDay) {
+    renderer.toneMappingExposure = 0.96;
+    bloomPass.strength = 0.16;
+    bloomPass.threshold = 0.95;
   } else if (elevDeg < 10) {
     renderer.toneMappingExposure = 0.96;
     bloomPass.strength = 0.20;
@@ -900,31 +982,38 @@ function updateEnvironment(forcePMREM = false) {
     bloomPass.threshold = 1.15;
   }
 
-  // Update dynamic hydrated architectural materials
   const w = state.wet;
-  if (hydratedMats.HENAU_Limestone) hydratedMats.HENAU_Limestone.clearcoat = w * 0.48;
-  if (hydratedMats.HENAU_Trim) hydratedMats.HENAU_Trim.clearcoat = w * 0.42;
+  if (hydratedMats.HENAU_Limestone) hydratedMats.HENAU_Limestone.clearcoat = w * 0.52;
+  if (hydratedMats.HENAU_Trim) hydratedMats.HENAU_Trim.clearcoat = w * 0.45;
   if (hydratedMats.HENAU_Slate) {
     hydratedMats.HENAU_Slate.clearcoat = w * 0.92;
     hydratedMats.HENAU_Slate.roughness = Math.max(0.10, 0.42 - w * 0.30);
   }
+  if (hydratedMats.HENAU_DomeShell) {
+    hydratedMats.HENAU_DomeShell.clearcoat = w * 0.88;
+    hydratedMats.HENAU_DomeShell.roughness = Math.max(0.14, 0.34 - w * 0.16);
+  }
+  if (hydratedMats.HENAU_QuayWall) hydratedMats.HENAU_QuayWall.clearcoat = w * 0.68;
+  if (hydratedMats.HENAU_DormSandstone) hydratedMats.HENAU_DormSandstone.clearcoat = w * 0.40;
   if (hydratedMats.HENAU_DormTerracotta) hydratedMats.HENAU_DormTerracotta.clearcoat = w * 0.45;
   if (hydratedMats.HENAU_Footway) {
     hydratedMats.HENAU_Footway.clearcoat = w * 0.60;
     hydratedMats.HENAU_Footway.roughness = Math.max(0.28, 0.72 - w * 0.36);
   }
-  const emWin = night * 3.8 + (state.rain > 0.3 && elevDeg < 22 ? 0.9 : 0);
+  const isRainy = state.rain > 0.35;
+  const emWin = night * 3.8 + (isRainy ? 1.1 : 0);
   if (hydratedMats.HENAU_RoomWarm) hydratedMats.HENAU_RoomWarm.emissiveIntensity = emWin;
   if (hydratedMats.HENAU_RoomCool) hydratedMats.HENAU_RoomCool.emissiveIntensity = emWin * 0.78;
-  if (hydratedMats.HENAU_CanteenGlass) hydratedMats.HENAU_CanteenGlass.emissiveIntensity = night * 2.8 + (state.rain > 0.3 && elevDeg < 22 ? 0.6 : 0);
+  if (hydratedMats.HENAU_CanteenGlass) hydratedMats.HENAU_CanteenGlass.emissiveIntensity = night * 2.8 + (isRainy ? 1.2 : 0);
+  if (hydratedMats.HENAU_NanyuanSign) hydratedMats.HENAU_NanyuanSign.emissiveIntensity = night * 5.2 + (isRainy ? 2.8 : 0.45);
+  if (hydratedMats.HENAU_RetailStrip) hydratedMats.HENAU_RetailStrip.emissiveIntensity = night * 3.6 + (isRainy ? 2.0 : 0.35);
   if (hydratedMats.HENAU_Skylight) hydratedMats.HENAU_Skylight.emissiveIntensity = night * 1.15;
   if (hydratedMats.HENAU_CurtainGlass) hydratedMats.HENAU_CurtainGlass.emissiveIntensity = night * 1.35;
-  if (hydratedMats.HENAU_LampGlobe) hydratedMats.HENAU_LampGlobe.emissiveIntensity = (night > 0.16 || state.rain > 0.4) ? 5.8 : 0.35;
+  if (hydratedMats.HENAU_LampGlobe) hydratedMats.HENAU_LampGlobe.emissiveIntensity = night > 0.16 ? 5.8 : (isRainy ? 2.6 : 0.35);
 
-  const lampMul = Math.max(0, Math.min(1, night * 1.15 + (state.rain > 0.45 && elevDeg < 18 ? 0.35 : 0)));
+  const lampMul = Math.max(0, Math.min(1, night * 1.15 + (isRainy && elevDeg < 22 ? 0.35 : 0)));
   for (const nl of nightLights) nl.light.intensity = nl.base * lampMul;
 
-  // Update water & wet-puddle shader uniforms
   const skyTint = fogCol.clone().multiplyScalar(night > 0.45 ? 1.4 : 1.05);
   for (const wm of waterMaterials) {
     wm.uniforms.uRain.value = wd.snow ? 0.05 : state.rain;
@@ -946,7 +1035,6 @@ function updateEnvironment(forcePMREM = false) {
     pm.uniforms.uFogDensity.value = scene.fog.density;
   }
 
-  // Particles (rain vs snow)
   if (wd.snow) {
     pMat.color.setHex(0xffffff);
     pMat.size = 1.65;
@@ -957,7 +1045,6 @@ function updateEnvironment(forcePMREM = false) {
     pMat.opacity = 0.48 * state.rain;
   }
 
-  // Throttled PMREM environment bake from sky dome
   if (forcePMREM || Math.abs(state.hour - state.lastEnvHour) > 0.25 || state.weather !== state.lastEnvWeather) {
     const cu = skyEnvClone.material.uniforms;
     cu.turbidity.value = su.turbidity.value;
@@ -976,7 +1063,6 @@ function updateEnvironment(forcePMREM = false) {
   reflDirty = true;
 }
 
-// Load real Colab Draco GLB and perform hydration + instancing + planar reflector upgrade
 const dracoLoader = new DRACOLoader();
 dracoLoader.setDecoderPath('/vendor/three/examples/jsm/libs/draco/gltf/');
 const gltfLoader = new GLTFLoader();
@@ -988,8 +1074,8 @@ const ldStatus = document.getElementById('ld-status');
 
 async function startLoad() {
   let glbUrl = DEFAULT_GLB_URL;
-  let hasV4 = true;
-  window.__henau_hasV4 = true;
+  let verTag = 'v4';
+  window.__henau_ver = 'v4';
   try {
     const resp = await fetch('/api/colab-list');
     if (resp.ok) {
@@ -997,43 +1083,47 @@ async function startLoad() {
       const items = listing.items || [];
       const itemMap = new Map(items.map((x) => [x.name, x]));
       const names = new Set(itemMap.keys());
-      if (names.has('henau_longzihu_v4.glb')) {
-        glbUrl = '/colab-outputs/henau_longzihu_v4.glb';
-        hasV4 = true;
-        const glbMb = (itemMap.get('henau_longzihu_v4.glb').size / 1048576).toFixed(2);
+      const hasV5 = names.has('henau_longzihu_v5.glb');
+      const hasV4 = names.has('henau_longzihu_v4.glb');
+      if (hasV5 || hasV4) {
+        verTag = hasV5 ? 'v5' : 'v4';
+        const glbName = hasV5 ? 'henau_longzihu_v5.glb' : 'henau_longzihu_v4.glb';
+        const blendName = hasV5 ? 'henau_longzihu_v5_a100.blend' : 'henau_longzihu_v4.blend';
+        glbUrl = `/colab-outputs/${glbName}`;
+        const glbMb = (itemMap.get(glbName).size / 1048576).toFixed(2);
         const brandH1 = document.querySelector('.brand h1');
-        if (brandH1) brandH1.textContent = '河南农业大学 · 龙子湖校区 v4';
+        if (brandH1) brandH1.textContent = hasV5 ? '河南农业大学 · 龙子湖校区 v5 A100' : '河南农业大学 · 龙子湖校区 v4';
+        const brandP = document.querySelector('.brand p');
+        if (brandP && hasV5) brandP.textContent = '2K PBR · 植物学叶簇 · 三拱南大门/南苑餐厅 · A100 OptiX';
         const ldTitle = document.querySelector('.ld-title');
-        if (ldTitle) ldTitle.textContent = '河南农业大学 · 龙子湖校区 3D v4';
+        if (ldTitle) ldTitle.textContent = hasV5 ? '河南农业大学 · 龙子湖校区 3D v5 A100' : '河南农业大学 · 龙子湖校区 3D v4';
+        const galTitle = document.getElementById('gal-title');
+        if (galTitle && hasV5) galTitle.textContent = 'Colab A100 · v5 4K Cycles OptiX 光追成片 (3840×2160 · 256 spp)';
         const hintEl = document.querySelector('#panel .hint');
-        if (hintEl) hintEl.innerHTML = `拖拽旋转 · 滚轮/双指缩放 · 右键平移<br/>模型：henau_longzihu_v4.glb (${glbMb} MB Draco)`;
+        if (hintEl) hintEl.innerHTML = `拖拽旋转 · 滚轮/双指缩放 · 右键平移<br/>模型：${glbName} (${glbMb} MB Draco)`;
         const galLinks = document.querySelector('#gallery .gal-links');
         if (galLinks) {
           const glbA = galLinks.querySelector('a.primary');
-          if (glbA) {
-            glbA.href = '/colab-outputs/henau_longzihu_v4.glb';
-            glbA.textContent = `下载 GLB (${glbMb} MB)`;
-          }
-          const blendItem = itemMap.get('henau_longzihu_v4.blend');
+          if (glbA) { glbA.href = glbUrl; glbA.textContent = `下载 GLB (${glbMb} MB)`; }
+          const blendItem = itemMap.get(blendName);
           const blendA = galLinks.querySelector('a:not(.primary)');
           if (blendA && blendItem) {
-            const blendMb = (blendItem.size / 1048576).toFixed(1);
-            blendA.href = '/colab-outputs/henau_longzihu_v4.blend';
-            blendA.textContent = `下载 .blend (${blendMb} MB)`;
+            blendA.href = `/colab-outputs/${blendName}`;
+            blendA.textContent = `下载 .blend (${(blendItem.size / 1048576).toFixed(1)} MB)`;
           }
         }
       }
-      window.__henau_hasV4 = hasV4;
+      window.__henau_ver = verTag;
       if (typeof window.__henau_rebuildGallery === 'function') window.__henau_rebuildGallery(names);
     }
   } catch (e) {
-    // Fallback cleanly to DEFAULT_GLB_URL
+    // Fallback cleanly to DEFAULT_GLB_URL (live v4)
   }
 
   gltfLoader.load(
     glbUrl,
     (gltf) => {
-      ldStatus.textContent = `正在升级物理材质、实例化千株植被与镜面反射 (${hasV4 ? 'v4' : 'v3'})…`;
+      ldStatus.textContent = `正在升级物理材质、实例化千株植被与镜面反射 (${verTag})…`;
       ldFill.style.width = '94%';
       ldPct.textContent = '94%';
 
@@ -1042,7 +1132,7 @@ async function startLoad() {
 
       const instanceBuckets = new Map();
       const toRemove = [];
-      const shadowSkip = /^(Water_|Ceremonial_Plazas|Campus_Wet_Roads|Campus_Curbs_Footways_Hedges|Horizon_Apron|Track_|Court_|Tennis_|Basket_|East_Dorm_Courtyard_Lawns)/;
+      const shadowSkip = /^(Water_|Ceremonial_Plazas|Campus_Wet_Roads|Campus_Curbs_Footways_Hedges|Horizon_Apron|Track_|Court_|Tennis_|Basket_|East_Dorm_Courtyard_Lawns|Fanta_South_Meadow)/;
 
       const treePalette = [
         new THREE.Color(0x98b57d), new THREE.Color(0xa6c486), new THREE.Color(0x88a872),
@@ -1070,7 +1160,7 @@ async function startLoad() {
         // Upgrade Ceremonial Plazas & Wet Roads to physical wet-puddle reflection shader!
         if (obj.name.startsWith('Ceremonial_Plazas') || obj.name.startsWith('Campus_Wet_Roads')) {
           const isRoad = obj.name.startsWith('Campus_Wet_Roads');
-          const pm = makeWetSurfaceShader(isRoad ? 0x2d3138 : 0x9e978b, isRoad ? 0.84 : 0.72, isRoad ? 0.36 : 0.50);
+          const pm = makeWetSurfaceShader(isRoad ? 0x2a2e34 : 0x6c7178, isRoad ? 0.80 : 0.62, isRoad ? 0.36 : 0.50);
           obj.material = pm;
           obj.castShadow = false;
           obj.receiveShadow = true;
@@ -1137,7 +1227,7 @@ async function startLoad() {
       ldFill.style.width = '100%';
       ldPct.textContent = '100%';
       setTimeout(() => document.getElementById('loader').classList.add('hide'), 280);
-      console.log(`[HENAU ${hasV4 ? 'v4' : 'v3'}] Ready! Instanced buckets: ${instanceBuckets.size}, removed singles: ${toRemove.length}, reflectors: ${planarReflectors.length}`);
+      console.log(`[HENAU ${verTag}] Ready! Instanced buckets: ${instanceBuckets.size}, removed singles: ${toRemove.length}, reflectors: ${planarReflectors.length}`);
     },
     (xhr) => {
       if (xhr.total) {
@@ -1272,7 +1362,9 @@ PRESETS.forEach((p, idx) => {
   b.textContent = p.label;
   b.onclick = () => {
     applyPreset(p.id);
-    if (p.id === 'longzi_golden') { setTime(17.65); setWeather('clear'); }
+    if (p.id === 'south_gate_rainy' || p.id === 'mirror_lake_rainy') { setTime(14.30); setWeather('rainy_day'); }
+    else if (p.id === 'nanyuan_canteen_rainy') { setTime(17.75); setWeather('rainy_day'); }
+    else if (p.id === 'longzi_golden') { setTime(17.65); setWeather('clear'); }
     else if (p.id === 'library_mirror_blue') { setTime(18.75); setWeather('clear'); }
     else if (p.id === 'fanta_rainy_night') { setTime(20.5); setWeather('heavy_rain'); }
     else if (p.id === 'admin_twilight') { setTime(18.35); setWeather('light_rain'); }
@@ -1280,13 +1372,15 @@ PRESETS.forEach((p, idx) => {
   presetBar.appendChild(b);
 });
 
-// Build 4K Gallery Grid (hides v4Only cards until present in R2 /api/colab-list)
+// Build 4K Gallery Grid (keeps live v4 6-shot gallery until v5 renders arrive in R2!)
 const galGrid = document.getElementById('gal-grid');
 const lb = document.getElementById('lightbox');
 window.__henau_rebuildGallery = (availableNames) => {
+  const hasV5Renders = Boolean(availableNames && availableNames.has('south_gate_rainy_rainy_day_1430.png'));
   galGrid.innerHTML = '';
   GALLERY_ITEMS.forEach((it) => {
-    if (it.v4Only && (!availableNames || !availableNames.has(it.file))) return;
+    if (it.v5Only && (!availableNames || !availableNames.has(it.file))) return;
+    if (it.v4Only && hasV5Renders) return;
     const url = `/colab-outputs/${it.file}`;
     const card = document.createElement('div');
     card.className = 'gal-card';
@@ -1339,7 +1433,7 @@ document.getElementById('btn-shot').onclick = () => {
   composer.render();
   const a = document.createElement('a');
   a.href = renderer.domElement.toDataURL('image/png');
-  a.download = `henau_${window.__henau_hasV4 ? 'v4' : 'v3'}_${state.preset}_${formatTime(state.hour).replace(':', '')}.png`;
+  a.download = `henau_${window.__henau_ver || 'v4'}_${state.preset}_${formatTime(state.hour).replace(':', '')}.png`;
   a.click();
   toast('已导出当前画面 PNG 截图');
 };
@@ -1361,7 +1455,7 @@ document.getElementById('btn-rec').onclick = () => {
       const blob = new Blob(recChunks, { type: mime });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url; a.download = `henau_${window.__henau_hasV4 ? 'v4' : 'v3'}_${state.preset}.webm`; a.click();
+      a.href = url; a.download = `henau_${window.__henau_ver || 'v4'}_${state.preset}.webm`; a.click();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
       state.recording = false;
       btn.classList.remove('recording');

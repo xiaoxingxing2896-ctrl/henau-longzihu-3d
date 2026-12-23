@@ -193,9 +193,10 @@ def offset_closed_ring(poly, dist_m):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Build HENAU Longzihu v4 campus_data.json")
-    ap.add_argument("--sat_image", default="/tmp/sat_v4_ref.jpg")
-    ap.add_argument("--sat_meta", default="/tmp/sat_v4_ref.json")
+    ap = argparse.ArgumentParser(description="Build HENAU Longzihu v5 campus_data.json (A100 Cinema)")
+    ap.add_argument("--sat_image", default="/tmp/sat_v5_ref.jpg")
+    ap.add_argument("--sat_meta", default="/tmp/sat_v5_ref.json")
+    ap.add_argument("--max_trees", type=int, default=3600)
     args = ap.parse_args()
 
     with open(RAW_PATH, "r", encoding="utf-8") as f:
@@ -419,6 +420,7 @@ def main():
             "center_dome": {"cx": 169.0, "cy": -32.0, "radius": 12.2, "drum_h": 11.8},
             "east_dome": {"cx": 272.0, "cy": -32.0, "radius": 8.0, "drum_h": 7.5},
             "portico_west": {"cx": 158.0, "cy": -32.0, "width": 26.0, "depth": 9.0},
+            "portico_south": {"cx": 218.0, "cy": -164.0, "width": 34.0, "depth": 8.5},
         },
         "yinglin_auditorium": {
             "name": "英林讲堂",
@@ -650,23 +652,21 @@ def main():
     # Add curated pedestrian-only walkways & trails (distinct pale-stone pavers!)
     curated_footways = [
         # Central Axis Twin Ceremonial Promenades (clear of twin South Gate lanes & central avenue sidewalks!)
-        {"id": 910001, "kind": "promenade", "width": 3.6, "pts": [[61.0, -310.0], [61.0, 48.0]]},
-        {"id": 910002, "kind": "promenade", "width": 3.6, "pts": [[86.5, -310.0], [86.5, 48.0]]},
-        {"id": 910015, "kind": "promenade", "width": 3.2, "pts": [[53.5, -396.0], [53.5, -316.0]]},
-        {"id": 910016, "kind": "promenade", "width": 3.2, "pts": [[92.5, -396.0], [92.5, -316.0]]},
-        # Central Park winding garden trails between 第一实验楼 & 行政综合楼 (centered on real paved plaza!)
-        {"id": 910003, "kind": "park_trail", "width": 3.4, "pts": [[-182.0, -188.0], [-160.0, -142.0], [-142.0, -112.0], [-106.0, -88.0], [-88.0, -36.0], [-77.0, 18.0]]},
-        {"id": 910004, "kind": "park_trail", "width": 3.2, "pts": [[-64.0, -188.0], [-56.0, -142.0], [-74.0, -108.0], [-106.0, -88.0], [-146.0, -48.0], [-156.0, 16.0]]},
-        {"id": 910005, "kind": "park_trail", "width": 3.0, "pts": [[-106.0, -88.0], [-36.0, -68.0], [18.0, -68.0], [59.0, -68.0]]},
-        {"id": 910006, "kind": "park_trail", "width": 3.0, "pts": [[-106.0, -88.0], [-110.0, -145.0], [-115.0, -190.0]]},
+        {"id": 910001, "kind": "promenade", "width": 3.2, "pts": [[61.0, -310.0], [61.0, 48.0]]},
+        {"id": 910002, "kind": "promenade", "width": 3.2, "pts": [[86.5, -310.0], [86.5, 48.0]]},
+        {"id": 910015, "kind": "promenade", "width": 3.0, "pts": [[53.5, -396.0], [53.5, -316.0]]},
+        {"id": 910016, "kind": "promenade", "width": 3.0, "pts": [[92.5, -396.0], [92.5, -316.0]]},
+        # Central Park natural curving S-trails between 第一实验楼 & 行政综合楼 (matches photo-7.jpg!)
+        {"id": 910003, "kind": "park_trail", "width": 2.8, "pts": [[-174.0, -186.0], [-148.0, -152.0], [-126.0, -118.0], [-106.0, -88.0], [-98.0, -44.0], [-86.0, -6.0], [-77.0, 18.0]]},
+        {"id": 910004, "kind": "park_trail", "width": 2.6, "pts": [[-18.0, -186.0], [6.0, -152.0], [2.0, -108.0], [18.0, -68.0], [28.0, -24.0], [16.0, 16.0]]},
+        {"id": 910005, "kind": "park_trail", "width": 2.6, "pts": [[-106.0, -88.0], [-62.0, -82.0], [-18.0, -76.0], [18.0, -68.0], [59.0, -68.0]]},
+        {"id": 910006, "kind": "park_trail", "width": 2.5, "pts": [[-106.0, -88.0], [-108.0, -138.0], [-115.0, -186.0]]},
         # Mirror Lake waterfront promenade hugging south & east/west dry granite banks
         {"id": 910007, "kind": "waterfront", "width": 3.8, "pts": [[24.0, 79.0], [126.0, 79.0], [126.5, 148.0], [142.0, 154.0], [218.0, 154.0], [250.0, 160.0], [263.0, 195.0], [253.0, 238.0]]},
         {"id": 910008, "kind": "waterfront", "width": 3.4, "pts": [[18.5, 81.0], [18.5, 159.5], [-20.0, 159.5], [-60.0, 164.0], [-69.5, 196.0], [-64.5, 224.0]]},
         # Blue Reflecting Canal twin stone walkways
         {"id": 910009, "kind": "waterfront", "width": 3.4, "pts": [[94.5, -155.0], [94.5, 16.0]]},
         {"id": 910010, "kind": "waterfront", "width": 3.4, "pts": [[126.5, -155.0], [126.5, 16.0]]},
-        # South Lake curving lakeside footpath
-        {"id": 910011, "kind": "waterfront", "width": 3.2, "pts": offset_closed_ring(south_lake_poly, 4.5)},
         # Cultural Hill winding stone mountain trails climbing behind Library
         {"id": 910012, "kind": "hill_trail", "width": 2.6, "pts": [[-140.0, 225.0], [-134.0, 282.0], [-115.0, 344.0], [-62.0, 382.0], [0.0, 392.0], [65.0, 384.0], [122.0, 358.0], [168.0, 316.0], [202.0, 268.0]]},
         {"id": 910013, "kind": "hill_trail", "width": 2.4, "pts": [[-110.0, 290.0], [-65.0, 336.0], [12.0, 346.0], [82.0, 338.0], [136.0, 304.0]]},
@@ -685,11 +685,11 @@ def main():
     ]
     footways.extend(curated_footways)
 
-    # Trimmed formal patterned granite plazas (NEVER covering real roads or greenbelts!)
+    # Trimmed formal patterned granite plazas (subtle organic clearing in Central Park!)
     plazas = [
-        {"name": "南门迎宾广场", "rect": [42.0, -424.0, 104.0, -396.0]},
+        {"name": "南门迎宾广场", "rect": [36.0, -456.0, 110.0, -396.0]},
         {"name": "镜湖南侧中央广场", "rect": [16.0, 48.0, 134.0, 82.0]},
-        {"name": "中心公园圆方广场", "rect": [-128.0, -108.0, -84.0, -68.0]},
+        {"name": "中心公园园中广场", "rect": [-118.0, -98.0, -94.0, -78.0]},
         {"name": "行政楼南广场", "rect": [-152.0, 16.0, 4.0, 32.0]},
         {"name": "第一实验楼南广场", "rect": [-185.0, -306.0, -63.0, -289.0]},
         {"name": "第一实验楼北广场", "rect": [-185.0, -206.0, -63.0, -190.0]},
@@ -697,7 +697,7 @@ def main():
         {"name": "繁塔西水渠南台", "rect": [96.0, -168.0, 126.0, -142.0]},
         {"name": "英林讲堂前广场", "rect": [-46.0, 424.0, 52.0, 485.0]},
         {"name": "创新大厦西阶梯广场", "rect": [400.0, -324.0, 438.0, -220.0]},
-        {"name": "第一餐厅门前广场", "rect": [432.0, -76.0, 460.0, -31.2]},
+        {"name": "南苑第一餐厅门前广场", "rect": [428.0, -80.0, 464.0, -29.0]},
         {"name": "第二餐厅东广场", "rect": [404.7, 173.5, 418.5, 212.2]},
     ]
 
@@ -709,10 +709,8 @@ def main():
         {"name": "西区北停车场A", "rect": [-266.0, 358.0, -232.0, 446.0], "bays": 2},
     ]
 
-    # Low clipped boxwood hedge borders
+    # Low clipped boxwood hedge borders (artificial Central Axis straight hedges removed per photo-7.jpg!)
     hedges = [
-        # Central axis hedges framing sidewalks cleanly outside asphalt
-        [64.5, -310.0, 65.9, 46.0], [81.2, -310.0, 82.6, 46.0],
         # Mirror Lake South Square side planters
         [17.0, 50.0, 18.6, 79.0], [131.4, 50.0, 133.0, 79.0],
         # Admin forecourt
@@ -727,6 +725,19 @@ def main():
         [457.0, 102.0, 487.0, 103.4], [457.0, 131.5, 487.0, 132.9],
         [457.0, 51.0, 486.0, 52.4], [457.0, 79.5, 486.0, 80.9],
         [457.0, -150.0, 487.0, -148.6], [457.0, -120.5, 487.0, -119.1],
+    ]
+
+    # v5 calibrated ground features from photo-1,2,3,7
+    south_gate_oval = {"cx": 72.8, "cy": -358.0, "rx": 9.5, "ry": 34.0}
+    fanta_south_meadow = [146.0, -298.0, 298.0, -172.0]
+    mirror_lake_balustrade = [
+        # South bank facing Library + East quay edge wrapping mirror lake
+        [[32.0, 82.0], [112.0, 82.0], [112.0, 105.0], [122.0, 105.0], [122.0, 148.0], [140.0, 157.0], [218.0, 158.0], [244.0, 162.0]],
+        # West quay edge wrapping in front of Admin east wing
+        [[32.0, 82.0], [32.0, 105.0], [22.0, 105.0], [22.0, 152.0], [14.0, 166.0], [-20.0, 164.0], [-56.0, 167.0], [-64.0, 186.0], [-65.0, 214.0]],
+        # Fanta Blue Reflecting Canal twin balustrade walls
+        [[98.0, -142.0], [98.0, 8.0]],
+        [[123.0, -142.0], [123.0, 8.0]],
     ]
 
     # --- COLLISION EXCLUSION HELPERS (uses exact wings so dorm courtyards stay open!) ---
@@ -855,17 +866,21 @@ def main():
         grid.setdefault((int(x // 8), int(y // 8)), []).append((x, y))
         return True
 
-    # 1. Straight double-avenue London Plane rows along primary internal avenues!
+    # 1. Tight lush double-avenue London Plane rows (calibrated to photo-7.jpg aerial canopy!)
     avenues = [
-        ([[74, -392], [74, 42]], 15.5, 13.0),         # Central Axis outer avenue flanks
-        ([[423.5, -200], [423.5, 365]], 7.8, 12.5),   # East Dorm Central Boulevard!
-        ([[524.0, -180], [524.0, 320]], 6.8, 13.5),   # East Sports / Dorm Perimeter Road
-        ([[316.0, -295], [316.0, 360]], 7.2, 13.5),   # Between Fanta & East Dorms!
-        ([[-490, -310], [420, -310]], 8.2, 14.0),     # South Campus Axis (求是南路)
-        ([[136, -172], [136, 135]], 6.2, 14.5),       # Fanta West Avenue (keep canal edge clean)
-        ([[-235, -184], [315, -184]], 7.2, 14.0),     # Mid-campus E-W avenue
-        ([[316, 164], [522, 164]], 7.0, 14.0),        # East Dorm mid street north of Canteen 1
-        ([[316, -91], [522, -91]], 7.0, 14.0),        # East Dorm street south of Canteen 1
+        ([[74, -392], [74, 42]], 11.2, 9.5),           # Central Axis inner avenue rows
+        ([[74, -392], [74, 42]], 17.8, 10.5),          # Central Axis outer avenue rows
+        ([[423.5, -200], [423.5, 365]], 7.8, 9.5),     # East Dorm Central Boulevard
+        ([[524.0, -180], [524.0, 320]], 6.8, 10.5),    # East Sports / Dorm Perimeter Road
+        ([[316.0, -295], [316.0, 360]], 7.2, 10.5),    # Between Fanta & East Dorms
+        ([[-490, -310], [420, -310]], 8.2, 11.0),      # South Campus Axis (求是南路)
+        ([[136, -172], [136, 135]], 6.2, 12.0),        # Fanta West Avenue (keep canal edge clean)
+        ([[-235, -184], [315, -184]], 7.2, 11.5),      # Mid-campus E-W avenue
+        ([[316, 164], [522, 164]], 7.0, 11.0),         # East Dorm mid street north of Canteen 1
+        ([[316, -91], [522, -91]], 7.0, 11.0),         # East Dorm street south of Canteen 1
+        # Lush border wrapping manicured emerald lawn south of 繁塔楼 (photo-7.jpg)
+        ([[148, -298], [298, -298]], 3.5, 10.5),
+        ([[298, -298], [298, -172]], 3.5, 10.5),
     ]
     for pts, off, pitch in avenues:
         for i in range(len(pts) - 1):
@@ -878,32 +893,52 @@ def main():
                 u = (k + 0.5) / cnt
                 px, py = ax + (bx - ax) * u, ay + (by - ay) * u
                 for sgn in (-1, 1):
-                    # Skip west side of Fanta West Ave (Blue Reflecting Canal)
                     if ax == 136 and sgn == -1:
                         continue
-                    add_tree(px + nx * sgn * off, py + ny * sgn * off, rng.uniform(0.92, 1.18), 0 if k % 2 == 0 else 3, min_d=6.8, skip_road=True, bld_pad=2.8)
+                    tx_a, ty_a = px + nx * sgn * off, py + ny * sgn * off
+                    # Keep Fanta South Meadow interior open
+                    if (fanta_south_meadow[0] + 4.0 <= tx_a <= fanta_south_meadow[2] - 4.0
+                            and fanta_south_meadow[1] + 4.0 <= ty_a <= fanta_south_meadow[3] - 4.0):
+                        continue
+                    add_tree(tx_a, ty_a, rng.uniform(0.92, 1.24), 0 if k % 2 == 0 else 3, min_d=5.8, skip_road=True, bld_pad=2.8)
 
     # 2. Ordered lakeside willow belts (Longzi Lake east bank, South Lake, islands)
-    for y_l in range(-485, 145, 12):
-        add_tree(-598.0 + rng.uniform(-3.0, 5.0), y_l, rng.uniform(0.95, 1.32), 1, min_d=7.2, skip_road=True)
-    sl_trail = offset_closed_ring(south_lake_poly, 8.5)
+    for y_l in range(-485, 145, 10):
+        add_tree(-598.0 + rng.uniform(-3.0, 5.0), y_l, rng.uniform(0.95, 1.32), 1, min_d=6.2, skip_road=True)
+    sl_trail = offset_closed_ring(south_lake_poly, 6.5)
     for i in range(len(sl_trail) - 1):
         ax, ay = sl_trail[i]
         bx, by = sl_trail[i + 1]
-        if math.hypot(bx - ax, by - ay) > 8:
-            add_tree((ax + bx) * 0.5, (ay + by) * 0.5, rng.uniform(0.9, 1.25), 1, min_d=7.5)
-    for _ in range(14):
-        ang, rr = rng.uniform(0, 2 * math.pi), math.sqrt(rng.random()) * 11.2
+        if math.hypot(bx - ax, by - ay) > 6:
+            add_tree((ax + bx) * 0.5, (ay + by) * 0.5, rng.uniform(0.9, 1.25), 1, min_d=6.5)
+    for _ in range(18):
+        ang, rr = rng.uniform(0, 2 * math.pi), math.sqrt(rng.random()) * 11.4
         trees.append([round(192 + rr * math.cos(ang), 1), round(195 + rr * 1.25 * math.sin(ang), 1), round(rng.uniform(0.85, 1.28), 2), 1])
-    for _ in range(14):
-        ang, rr = rng.uniform(0, 2 * math.pi), math.sqrt(rng.random()) * 10.5
+    for _ in range(18):
+        ang, rr = rng.uniform(0, 2 * math.pi), math.sqrt(rng.random()) * 10.6
         trees.append([round(-45 + rr * math.cos(ang), 1), round(-390 + rr * 1.1 * math.sin(ang), 1), round(rng.uniform(0.85, 1.25), 2), 1])
 
     # 3. Small courtyard ornamental trees inside all 9 open East Dorm U-courtyards
     for x0, y0, x1, y1 in east_district["courtyardGardens"]:
         for tx in (x0 + 9.0, x1 - 9.0):
             for ty in (y0 + 7.5, y1 - 7.5):
-                add_tree(tx, ty, rng.uniform(0.68, 0.86), 3, min_d=5.5, skip_road=True, bld_pad=2.2)
+                add_tree(tx, ty, rng.uniform(0.68, 0.88), 3, min_d=5.2, skip_road=True, bld_pad=2.2)
+
+    # 3b. Dense seamless Cultural Hill forest blanket + ornamental autumn-accent shrubs (photo-5.jpg sand-table!)
+    for rx, ry, rh, rw in cultural_hill["ridge"]:
+        for _ in range(42):
+            ang, rr = rng.uniform(0, 2 * math.pi), math.sqrt(rng.random()) * rw * 0.96
+            hx, hy = rx + rr * math.cos(ang), ry + rr * math.sin(ang)
+            kind = 4 if rng.random() < 0.08 else (2 if rng.random() < 0.36 else rng.choice([0, 3]))
+            sc = rng.uniform(0.65, 0.95) if kind == 4 else rng.uniform(0.92, 1.42)
+            add_tree(hx, hy, sc, kind, min_d=5.2, skip_road=True)
+
+    # Wooded Central Park & South Lake garden ornamental autumn-accent shrubs (photo-5.jpg)
+    for px_a, py_a in (
+        [-138, -112], [-90, -104], [-72, -62], [-128, -58], [-152, -26], [-28, -138],
+        [-12, -46], [8, -124], [-118, -326], [-72, -330], [-20, -342], [-164, -348],
+    ):
+        add_tree(px_a, py_a, rng.uniform(0.62, 0.88), 4, min_d=5.0, skip_road=True)
 
     # 4. REAL SATELLITE CANOPY DENSITY EXTRACTION!
     sat_used = False
@@ -915,46 +950,46 @@ def main():
         sx0, sx1, sy0, sy1 = smeta["x_min"], smeta["x_max"], smeta["y_min"], smeta["y_max"]
         sat_used = True
 
-        # Keep open sunlit lawn south of 繁塔楼 free of random trees (matches real aerial photo!)
+        # Keep open manicured emerald meadow south of 繁塔楼 free of random trees (matches photo-7.jpg!)
         def in_open_meadow(x, y):
-            return (148.0 <= x <= 300.0 and -298.0 <= y <= -172.0)
+            return (fanta_south_meadow[0] <= x <= fanta_south_meadow[2]
+                    and fanta_south_meadow[1] <= y <= fanta_south_meadow[3])
 
         candidates = []
-        for y in range(-490, 640, 6):
-            for x in range(-620, 608, 6):
+        for y in range(-495, 645, 5):
+            for x in range(-625, 610, 5):
                 if not pip(x, y, campus_poly):
                     continue
                 if in_open_meadow(x, y):
                     continue
                 ix = max(2, min(W - 3, int((x - sx0) / (sx1 - sx0) * W)))
                 iy = max(2, min(H - 3, int((sy1 - y) / (sy1 - sy0) * H)))
-                # 3x3 average RGB + greenness score (reject bright concrete & flat yellow-brown dry grass)
                 sr = sg = sb = 0
                 for dx in (-2, 0, 2):
                     for dy in (-2, 0, 2):
                         r, g, b = px[ix + dx, iy + dy]
                         sr += r; sg += g; sb += b
                 mr, mg, mb = sr / 9.0, sg / 9.0, sb / 9.0
-                exg = 2.0 * mg - mr - mb  # Excess Green index
+                exg = 2.0 * mg - mr - mb
                 lum = 0.299 * mr + 0.587 * mg + 0.114 * mb
-                # Real tree canopies in Esri spring-graded imagery: green dominance & mid/low luminance
                 is_hill = (-195 <= x <= 235 and 220 <= y <= 415)
-                if (exg > 12.0 and 24.0 < lum < 128.0 and mg > mr + 3.0) or (is_hill and mg >= mr and lum < 105.0):
-                    candidates.append((exg + (15.0 if is_hill else 0.0), x + rng.uniform(-2.0, 2.0), y + rng.uniform(-2.0, 2.0), is_hill))
+                is_park = (-205 <= x <= 55 and -182 <= y <= 14)
+                if (exg > 10.0 and 22.0 < lum < 134.0 and mg > mr + 2.0) or (is_hill and mg >= mr and lum < 110.0) or (is_park and exg > 4.0 and lum < 122.0):
+                    candidates.append((exg + (18.0 if is_hill else 0.0) + (8.0 if is_park else 0.0), x + rng.uniform(-1.8, 1.8), y + rng.uniform(-1.8, 1.8), is_hill, is_park))
 
         candidates.sort(key=lambda item: -item[0])
-        for score, cx_t, cy_t, is_hill in candidates:
-            if len(trees) >= 2200:
+        for score, cx_t, cy_t, is_hill, is_park in candidates:
+            if len(trees) >= args.max_trees:
                 break
-            kind = 2 if (is_hill and rng.random() < 0.42) else (2 if rng.random() < 0.16 else rng.choice([0, 3]))
-            sc = rng.uniform(0.85, 1.38) if is_hill else rng.uniform(0.76, 1.25)
-            add_tree(cx_t, cy_t, sc, kind, min_d=7.2 if is_hill else 8.2)
+            if is_park and rng.random() < 0.06:
+                kind = 4
+                sc = rng.uniform(0.58, 0.82)
+            else:
+                kind = 2 if (is_hill and rng.random() < 0.38) else (2 if rng.random() < 0.14 else rng.choice([0, 3]))
+                sc = rng.uniform(0.88, 1.38) if is_hill else rng.uniform(0.76, 1.28)
+            add_tree(cx_t, cy_t, sc, kind, min_d=5.2 if is_hill else (6.0 if is_park else 6.8))
     else:
-        print("[v4] WARNING: satellite image missing; filling Cultural Hill only")
-        for rx, ry, rh, rw in cultural_hill["ridge"]:
-            for _ in range(32):
-                ang, rr = rng.uniform(0, 2 * math.pi), math.sqrt(rng.random()) * rw * 0.9
-                add_tree(rx + rr * math.cos(ang), ry + rr * math.sin(ang), rng.uniform(0.9, 1.4), rng.choice([0, 2, 3]), min_d=7.0, skip_road=True)
+        print("[v5] WARNING: satellite image missing; keeping avenue + hill forest only")
 
     # --- CLASSICAL STREETLAMPS & BOLLARDS ---
     lamps = []
@@ -990,6 +1025,8 @@ def main():
         [418, -300], [418, -245],
         [418, -140], [429, -40], [418, 60], [429, 155], [418, 240], [429, 320],
         [-28, 466], [32, 466], [-28, 438], [32, 438],
+        # Nanyuan Canteen forecourt & South Gate approach
+        [434, -52], [446, -68], [454, -40], [88, -432], [58, -432],
     ]
     for lx, ly in hero_lamp_pts:
         lamps.append([round(lx, 1), round(ly, 1), 0])
@@ -1020,18 +1057,18 @@ def main():
         {"name": "创新大厦双塔", "x": 490.0, "y": -268.0, "z": 42.0, "radius": 120.0},
         {"name": "平安大道斜拉桥", "x": -750.0, "y": -576.0, "z": 30.0, "radius": 140.0},
         {"name": "南门", "x": 72.5, "y": -411.0, "z": 8.0, "radius": 52.0},
-        {"name": "东区第一餐厅", "x": 456.0, "y": -45.0, "z": 12.0, "radius": 65.0},
+        {"name": "南苑第一餐厅", "x": 456.0, "y": -45.0, "z": 12.0, "radius": 65.0},
         {"name": "东区第二餐厅", "x": 385.0, "y": 192.0, "z": 12.0, "radius": 65.0},
     ]
 
     full_data = {
         "meta": {
-            "schema": "v4",
+            "schema": "v5",
             "name": "河南农业大学（龙子湖校区）",
             "nameEn": "Henan Agricultural University Longzihu Campus",
             "originLat": LAT0,
             "originLon": LON0,
-            "source": "OSM Overpass (73 campus ways recovered) + Esri World Imagery Z17/Z18 Canopy & East-Dorm Calibration",
+            "source": "OSM Overpass + Esri World Imagery Z17/Z18 + 7 Real Campus/Sand-Table Reference Photos",
             "waterLevelM": 0.0,
             "groundLevelM": 0.0,
             "satCanopyExtracted": sat_used,
@@ -1041,6 +1078,9 @@ def main():
         "eastDistrict": east_district,
         "culturalHill": cultural_hill,
         "cableBridge": cable_bridge,
+        "southGateOval": south_gate_oval,
+        "fantaSouthMeadow": fanta_south_meadow,
+        "mirrorLakeBalustrade": mirror_lake_balustrade,
         "buildings": buildings,
         "waters": waters,
         "boardwalk": boardwalk_pts,
@@ -1059,7 +1099,7 @@ def main():
         json.dump(full_data, f, ensure_ascii=False, indent=2)
 
     compact = {
-        "schema": "v4",
+        "schema": "v5",
         "counts": {
             "buildings": len(buildings),
             "dormWings": len(east_district["dormWings"]),
@@ -1077,11 +1117,11 @@ def main():
 
     from collections import Counter
     rt = Counter(r["tier"] for r in roads)
-    print(f"[v4] Roads: {len(roads)} {dict(rt)} | Footways: {len(footways)}")
-    print(f"[v4] East Dorm wings: {len(east_district['dormWings'])} | Gatehouses: {len(east_district['gatehouses'])} | Gardens: {len(east_district['courtyardGardens'])}")
-    print(f"[v4] Plazas: {len(plazas)} | ParkingLots: {len(parking_lots)} | Hedges: {len(hedges)}")
-    print(f"[v4] Trees: {len(trees)} (sat_canopy={sat_used}) | Lamps: {len(lamps)}")
-    print(f"[v4] Full JSON: {os.path.getsize(OUT_FULL)/1024:.1f} KB")
+    print(f"[v5] Roads: {len(roads)} {dict(rt)} | Footways: {len(footways)}")
+    print(f"[v5] East Dorm wings: {len(east_district['dormWings'])} | Gatehouses: {len(east_district['gatehouses'])} | Gardens: {len(east_district['courtyardGardens'])}")
+    print(f"[v5] Plazas: {len(plazas)} | ParkingLots: {len(parking_lots)} | Hedges: {len(hedges)}")
+    print(f"[v5] Trees: {len(trees)} (max={args.max_trees}, sat_canopy={sat_used}) | Lamps: {len(lamps)}")
+    print(f"[v5] Full JSON: {os.path.getsize(OUT_FULL)/1024:.1f} KB")
 
 
 if __name__ == "__main__":
