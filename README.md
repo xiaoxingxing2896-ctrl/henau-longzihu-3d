@@ -2,7 +2,7 @@
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/xiaoxingxing2896-ctrl/henau-longzihu-3d/blob/main/blender-colab/HENAU_Longzihu_Colab_Cinema_Studio.ipynb)
 
-在线预览入口：<https://school.wstarx.com>（当前运行旧版 WebGL2 基线，等待 v3 Colab Cycles/GLB 回传后热更新）。
+在线交互与 4K 成片画廊：<https://school.wstarx.com>（已升级为 **Three.js v3 实时工坊**，直接加载 Colab GPU 导出的 Draco `.glb` + Z18 正射底图 + 实时镜面水面/积水反射，并内置 5 张 4K Cycles 成片画廊）。
 
 ## v3 真实影像精度升级
 
