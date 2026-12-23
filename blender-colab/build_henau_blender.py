@@ -58,20 +58,29 @@ WEATHER_DEFAULTS = {
     "snow":       {"wet": 0.32, "rain": 0.00, "fog": 0.38, "cloud": 0.82},
 }
 
-# Material slot index mapping for multi-material hero meshes
+# Material slot index mapping for multi-material architectural & ground meshes (v4)
 MAT_KEYS = [
-    "limestone",      # 0
-    "trim",           # 1
-    "slate",          # 2
-    "bronze",         # 3
-    "glass",          # 4
-    "room_warm",      # 5
-    "room_cool",      # 6
-    "room_dark",      # 7
-    "skylight",       # 8
-    "dorm_ochre",     # 9
-    "highrise",       # 10
-    "curtain_glass",  # 11
+    "limestone",        # 0
+    "trim",             # 1
+    "slate",            # 2
+    "bronze",           # 3
+    "glass",            # 4
+    "room_warm",        # 5
+    "room_cool",        # 6
+    "room_dark",        # 7
+    "skylight",         # 8
+    "dorm_ochre",       # 9
+    "highrise",         # 10
+    "curtain_glass",    # 11
+    "footway",          # 12
+    "curb",             # 13
+    "lane_mark",        # 14
+    "dorm_terracotta",  # 15
+    "canteen_glass",    # 16
+    "solar_panel",      # 17
+    "hedge",            # 18
+    "court_red",        # 19
+    "fence",            # 20
 ]
 M_STONE = 0
 M_TRIM = 1
@@ -85,12 +94,21 @@ M_SKY = 8
 M_DORM = 9
 M_HIGH = 10
 M_CURT = 11
+M_FOOT = 12
+M_CURB = 13
+M_MARK = 14
+M_TERRA = 15
+M_CANT_G = 16
+M_SOLAR = 17
+M_HEDGE = 18
+M_COURT_R = 19
+M_FENCE = 20
 
 
 def parse_args():
     argv = sys.argv
     argv = argv[argv.index("--") + 1 :] if "--" in argv else []
-    p = argparse.ArgumentParser(description="HENAU Longzihu v3 Blender 4.2 Cycles Builder")
+    p = argparse.ArgumentParser(description="HENAU Longzihu v4 Blender 4.2 Cycles Builder")
     p.add_argument("--data", default="../data/campus_data.json")
     p.add_argument("--sat_image", default="")
     p.add_argument("--sat_meta", default="")
@@ -101,11 +119,11 @@ def parse_args():
     p.add_argument("--rain", type=float, default=-1.0)
     p.add_argument("--fog", type=float, default=-1.0)
     p.add_argument("--shot", default="aerial_hero_dji", choices=[
-        "aerial_hero_dji", "longzi_golden", "library_mirror_blue",
-        "fanta_rainy_night", "admin_twilight", "cable_bridge_panorama",
-        "south_gate", "exp1_courtyard", "all"
+        "aerial_hero_dji", "east_dorms_canteens", "central_park_walkways",
+        "longzi_golden", "library_mirror_blue", "fanta_rainy_night",
+        "admin_twilight", "cable_bridge_panorama", "south_gate", "exp1_courtyard", "all"
     ])
-    p.add_argument("--showcase", action="store_true", help="Build ONCE and render 5 signature shots")
+    p.add_argument("--showcase", action="store_true", help="Build ONCE and render 6 signature shots")
     p.add_argument("--resolution", default="1920x1080")
     p.add_argument("--samples", type=int, default=96)
     p.add_argument("--fast_preview", action="store_true", help="Fast CPU QA settings (16 spp, capped bounces)")
@@ -955,16 +973,23 @@ def build_hero_landmarks(data, mats, col):
 
 
 def build_context_buildings(data, mats, col, th):
-    """East U-dorms, 18F western high-rise towers, 6 missing NW academic buildings, gym & skyline."""
+    """18F western high-rise towers, 6 missing NW academic buildings, gym & skyline (East Dorms/Canteens in build_east_district)."""
     rng = random.Random(1337)
     mb = MultiBM()
-    hero_ids = {
+    skip_ids = {
+        # Hero landmarks
         574091419, 1079679065, 1079679066, 1079679067, 574091418, 574091420,
         545129412, 545129413, 545129414, 1079770663, 1079770664, 574392449,
         1079679064, 1079770665,
+        # East Dorms, 9 Gatehouses, Canteen 1, Canteen 2, East Logistics (rebuilt in build_east_district!)
+        574091402, 574091409, 574091414, 574091415,
+        1079770654, 1079770655, 1079770656, 1079770660,
+        1079770648, 1079770649, 1079770650, 1079770651,
+        1079770652, 1079770653, 1079770657, 1079770658, 1079770659,
+        574091416, 1079770647,
     }
     for b in data["buildings"]:
-        if b["id"] in hero_ids:
+        if b["id"] in skip_ids:
             continue
         x0, y0, x1, y1 = b["bbox"]
         cx, cy, h = (x0 + x1) * 0.5, (y0 + y1) * 0.5, b["height"]
@@ -974,37 +999,253 @@ def build_context_buildings(data, mats, col, th):
         if st == "living_block":
             # True 18-story modern high-rise residential slab towers!
             mb.prism_poly(b["poly"], z0, z0 + h, M_HIGH, cap_top=True)
-            # Horizontal balcony/window bands every floor-group for crisp silhouette!
             for fz in range(4, int(h) - 2, 6):
                 mb.box(x0 - 0.35, y0 - 0.35, z0 + fz, x1 + 0.35, y1 + 0.35, z0 + fz + 1.4, M_DARK)
                 if rng.random() < 0.32:
                     mb.box(x0 - 0.25, y0 - 0.25, z0 + fz + 0.2, x1 + 0.25, y1 + 0.25, z0 + fz + 1.1, M_LIT_W)
-            # Rooftop penthouse crown
             sx, sy = x1 - x0, y1 - y0
             mb.box_c(cx, cy, z0 + h, sx * 0.45, sy * 0.55, 3.6, M_TRIM)
         elif st == "nw_academic":
-            # 6 missing modern stepped academic buildings west of Yinglin Auditorium
             mb.prism_poly(b["poly"], z0, z0 + h, M_STONE, cap_top=True)
             mb.box(x0 - 0.4, y0 - 0.4, z0 + h - 0.7, x1 + 0.4, y1 + 0.4, z0 + h + 0.7, M_TRIM)
             for fz in range(4, int(h) - 2, 4):
                 mb.box(x0 - 0.22, y0 - 0.22, z0 + fz, x1 + 0.22, y1 + 0.22, z0 + fz + 1.8, M_GLASS)
                 if rng.random() < 0.45:
                     mb.box(x0 - 0.14, y0 - 0.14, z0 + fz + 0.2, x1 + 0.14, y1 + 0.14, z0 + fz + 1.5, M_LIT_W)
-        elif st == "dorm_courtyard":
-            mb.prism_poly(b["poly"], z0, z0 + h, M_DORM, cap_top=True)
-            mb.box(x0 - 0.35, y0 - 0.35, z0 + h - 0.5, x1 + 0.35, y1 + 0.35, z0 + h + 0.8, M_TRIM)
-            for fz in range(4, int(h) - 2, 4):
-                mb.box(x0 - 0.2, y0 - 0.2, z0 + fz, x1 + 0.2, y1 + 0.2, z0 + fz + 1.4, M_DARK)
         elif st == "gymnasium":
             mb.prism_poly(b["poly"], z0, z0 + h, M_STONE, cap_top=True)
             mb.hip_roof(x0 - 0.5, y0 - 0.5, x1 + 0.5, y1 + 0.5, z0 + h, 5.5, 0.35, M_SLATE)
-        elif st == "canteen":
-            mb.prism_poly(b["poly"], z0, z0 + h, M_DORM, cap_top=True)
-            mb.box(x0 - 0.3, y0 - 0.3, z0 + h, x1 + 0.3, y1 + 0.3, z0 + h + 0.9, M_TRIM)
         else:
             mb.prism_poly(b["poly"], z0, z0 + h, M_HIGH if h >= 28 else M_STONE, cap_top=True)
 
     mb.to_object("Campus_Context_Buildings", mats, col)
+
+
+def _bm_dorm_wing(mb, rect, h, orient, balc, has_solar, rng):
+    """6-story Zhengzhou dorm wing: cream 2F plinth, terracotta-ochre upper, balconies, rooftop solar."""
+    x0, y0, x1, y1 = rect
+    z_split = 6.6
+    # 2F warm cream base + 4F terracotta-ochre upper volume
+    mb.box(x0, y0, -0.3, x1, y1, z_split, M_STONE)
+    mb.box(x0, y0, z_split, x1, y1, h, M_TERRA)
+    # Horizontal string courses & clean parapet roof cap
+    for fz in (3.3, 6.6, 9.8, 13.0, 16.2):
+        if fz < h - 0.5:
+            mb.box(x0 - 0.22, y0 - 0.22, fz - 0.18, x1 + 0.22, y1 + 0.22, fz + 0.18, M_TRIM)
+    mb.box(x0 - 0.45, y0 - 0.45, h - 0.4, x1 + 0.45, y1 + 0.45, h + 0.85, M_TRIM)
+    mb.box(x0 + 0.5, y0 + 0.5, h + 0.2, x1 - 0.5, y1 - 0.5, h + 0.9, M_SLATE)
+
+    # 3D protruding balconies & dark glazed openings facing courtyard ("S","N","E","W","NS")
+    balc_sides = set(balc)
+    all_sides = ("N", "S", "E", "W")
+    for side in all_sides:
+        is_balc = side in balc_sides
+        if side in ("N", "S"):
+            span = (x1 - x0) - 4.4
+            if span < 5.0:
+                continue
+            n_bays = max(2, int(span / 4.2))
+            step = span / n_bays
+            yf = y1 if side == "N" else y0
+            sgn = 1.0 if side == "N" else -1.0
+            for i in range(n_bays):
+                cx = x0 + 2.2 + (i + 0.5) * step
+                bw = min(2.8, step * 0.66)
+                for fl in range(6):
+                    fz0 = 0.6 + fl * 3.1
+                    fz1 = fz0 + 2.25
+                    if fz1 > h - 0.5:
+                        continue
+                    im = M_LIT_W if rng.random() < 0.34 else (M_LIT_C if rng.random() < 0.14 else M_DARK)
+                    yb = yf + sgn * 0.08
+                    mb.box(cx - bw * 0.5, min(yf, yb), fz0, cx + bw * 0.5, max(yf, yb), fz1, im)
+                    # Protruding balcony slab + guardrail on open courtyard sides (upper 5 floors)
+                    if is_balc and fl >= 1:
+                        y_out = yf + sgn * 1.15
+                        mb.box(cx - bw * 0.58, min(yf, y_out), fz0 - 0.16, cx + bw * 0.58, max(yf, y_out), fz0 + 0.08, M_TRIM)
+                        mb.box(cx - bw * 0.58, min(y_out - sgn * 0.14, y_out), fz0 + 0.08, cx + bw * 0.58, max(y_out - sgn * 0.14, y_out), fz0 + 1.02, M_BRONZE)
+        else:
+            span = (y1 - y0) - 4.4
+            if span < 5.0:
+                continue
+            n_bays = max(2, int(span / 4.2))
+            step = span / n_bays
+            xf = x1 if side == "E" else x0
+            sgn = 1.0 if side == "E" else -1.0
+            for i in range(n_bays):
+                cy = y0 + 2.2 + (i + 0.5) * step
+                bw = min(2.8, step * 0.66)
+                for fl in range(6):
+                    fz0 = 0.6 + fl * 3.1
+                    fz1 = fz0 + 2.25
+                    if fz1 > h - 0.5:
+                        continue
+                    im = M_LIT_W if rng.random() < 0.34 else (M_LIT_C if rng.random() < 0.14 else M_DARK)
+                    xb = xf + sgn * 0.08
+                    mb.box(min(xf, xb), cy - bw * 0.5, fz0, max(xf, xb), cy + bw * 0.5, fz1, im)
+                    if is_balc and fl >= 1:
+                        x_out = xf + sgn * 1.15
+                        mb.box(min(xf, x_out), cy - bw * 0.58, fz0 - 0.16, max(xf, x_out), cy + bw * 0.58, fz0 + 0.08, M_TRIM)
+                        mb.box(min(x_out - sgn * 0.14, x_out), cy - bw * 0.58, fz0 + 0.08, max(x_out - sgn * 0.14, x_out), cy + bw * 0.58, fz0 + 1.02, M_BRONZE)
+
+    # Rooftop stair/elevator bulkheads & solar water-heater/PV banks
+    cx, cy = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+    if orient == "EW":
+        mb.box_c(x0 + 6.5, cy, h + 0.85, 5.2, 5.6, 2.8, M_STONE)
+        mb.box_c(x1 - 6.5, cy, h + 0.85, 5.2, 5.6, 2.8, M_STONE)
+        if has_solar:
+            for si in range(5):
+                sx = x0 + 13.5 + si * ((x1 - x0 - 27.0) / 4.0)
+                for row_y in (cy - 3.6, cy + 3.6):
+                    # Angled dark-blue solar panel sheet facing south
+                    mb.quad(
+                        (sx - 3.2, row_y - 1.5, h + 1.1),
+                        (sx + 3.2, row_y - 1.5, h + 1.1),
+                        (sx + 3.2, row_y + 1.5, h + 2.5),
+                        (sx - 3.2, row_y + 1.5, h + 2.5),
+                        M_SOLAR,
+                    )
+                    mb.box(sx - 3.0, row_y + 1.1, h + 0.85, sx + 3.0, row_y + 1.45, h + 2.4, M_BRONZE)
+    else:
+        mb.box_c(cx, cy, h + 0.85, 5.6, 5.2, 2.8, M_STONE)
+
+
+def _bm_dining_block(mb, rect, h, entry_face, has_canopy=True):
+    """Modern 3F stepped university dining hall: cream colonnade, panoramic glowing glazing, skylight."""
+    x0, y0, x1, y1 = rect
+    # Stone ground podium & broad horizontal slab bands
+    mb.box(x0, y0, -0.3, x1, y1, 4.4, M_STONE)
+    mb.box(x0 - 0.5, y0 - 0.5, 4.2, x1 + 0.5, y1 + 0.5, 5.0, M_TRIM)
+    # Recessed curtain-glass upper dining halls (2F & 3F)
+    mb.box(x0 + 0.6, y0 + 0.6, 4.9, x1 - 0.6, y1 - 0.6, h - 1.4, M_CANT_G)
+    # Vertical structural mullions & middle floor slab band
+    mb.box(x0 - 0.4, y0 - 0.4, 9.2, x1 + 0.4, y1 + 0.4, 9.85, M_TRIM)
+    # Ground-floor dark glazing pockets on all 4 facades (N/S and E/W)
+    mb.box(x0 + 0.2, y0 - 0.08, 0.5, x1 - 0.2, y1 + 0.08, 3.8, M_CANT_G)
+    mb.box(x0 - 0.08, y0 + 0.2, 0.5, x1 + 0.08, y1 - 0.2, 3.8, M_CANT_G)
+    for xm in range(int(x0) + 4, int(x1) - 2, 7):
+        mb.box(xm - 0.35, y0 - 0.25, 0.0, xm + 0.35, y0 + 0.25, h - 1.0, M_STONE)
+        mb.box(xm - 0.35, y1 - 0.25, 0.0, xm + 0.35, y1 + 0.25, h - 1.0, M_STONE)
+    for ym in range(int(y0) + 4, int(y1) - 2, 7):
+        mb.box(x0 - 0.25, ym - 0.35, 0.0, x0 + 0.25, ym + 0.35, h - 1.0, M_STONE)
+        mb.box(x1 - 0.25, ym - 0.35, 0.0, x1 + 0.25, ym + 0.35, h - 1.0, M_STONE)
+    # Crisp roof parapet & terracotta signage fascia band
+    mb.box(x0 - 0.9, y0 - 0.9, h - 1.4, x1 + 0.9, y1 + 0.9, h - 0.2, M_TERRA)
+    mb.box(x0 - 0.7, y0 - 0.7, h - 0.2, x1 + 0.7, y1 + 0.7, h + 1.0, M_TRIM)
+    # Rooftop skylight monitor & HVAC units
+    cx, cy = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+    sx, sy = x1 - x0, y1 - y0
+    mb.hip_roof(cx - sx * 0.26, cy - sy * 0.22, cx + sx * 0.26, cy + sy * 0.22, h + 0.9, 2.8, 0.25, M_SKY)
+    mb.box_c(x0 + 7.0, y1 - 7.0, h + 0.9, 5.2, 3.8, 2.4, M_CURB)
+    mb.box_c(x1 - 7.0, y0 + 7.0, h + 0.9, 4.6, 4.2, 2.2, M_CURB)
+    # Projecting entrance canopy + grand steps
+    if has_canopy:
+        if entry_face == "W":
+            mb.box(x0 - 5.5, cy - 11.0, 4.4, x0 + 0.2, cy + 11.0, 5.4, M_TRIM)
+            mb.box(x0 - 5.2, cy - 10.6, 4.1, x0 - 4.5, cy - 9.9, 4.4, M_BRONZE)
+            mb.box(x0 - 5.2, cy + 9.9, 4.1, x0 - 4.5, cy + 10.6, 4.4, M_BRONZE)
+            mb.box(x0 - 4.8, cy - 10.4, 0.0, x0 - 4.2, cy - 9.8, 4.2, M_BRONZE)
+            mb.box(x0 - 4.8, cy + 9.8, 0.0, x0 - 4.2, cy + 10.4, 4.2, M_BRONZE)
+            mb.box(x0 - 2.6, cy - 12.0, -0.1, x0, cy + 12.0, 0.35, M_CURB)
+        elif entry_face == "E":
+            mb.box(x1 - 0.2, cy - 11.0, 4.4, x1 + 5.5, cy + 11.0, 5.4, M_TRIM)
+            mb.box(x1 + 4.2, cy - 10.4, 0.0, x1 + 4.8, cy - 9.8, 4.2, M_BRONZE)
+            mb.box(x1 + 4.2, cy + 9.8, 0.0, x1 + 4.8, cy + 10.4, 4.2, M_BRONZE)
+            mb.box(x1, cy - 12.0, -0.1, x1 + 2.6, cy + 12.0, 0.35, M_CURB)
+        elif entry_face == "S":
+            mb.box(cx - 11.0, y0 - 5.5, 4.4, cx + 11.0, y0 + 0.2, 5.4, M_TRIM)
+            mb.box(cx - 10.4, y0 - 4.8, 0.0, cx - 9.8, y0 - 4.2, 4.2, M_BRONZE)
+            mb.box(cx + 9.8, y0 - 4.8, 0.0, cx + 10.4, y0 - 4.2, 4.2, M_BRONZE)
+
+
+def build_east_district(data, mats, col, th):
+    """Build 9 open U/E-shaped terracotta dorm courtyards, 9 gatehouses, Canteen 1 & 2, Bathhouse & Logistics."""
+    ed = data.get("eastDistrict")
+    if not ed:
+        return
+    rng = random.Random(202604)
+    mb = MultiBM()
+
+    # 1. 25 non-overlapping 6F dorm wings with balconies & rooftop solar panels
+    for w in ed.get("dormWings", []):
+        _bm_dorm_wing(mb, w["rect"], w["h"], w["orient"], w.get("balc", "S"), w.get("solar", False), rng)
+
+    # 2. 9 two-story portal gatehouses opening onto X=423 central boulevard
+    for g in ed.get("gatehouses", []):
+        x0, y0, x1, y1 = g["rect"]
+        h = g.get("h", 7.5)
+        cx, cy = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+        facing = g.get("facing", "E")
+        sgn = 1.0 if facing == "E" else -1.0
+        # Side masonry piers framing recessed glazed lobby archway
+        mb.box(x0, y0, -0.2, x1, y0 + 4.4, h, M_STONE)
+        mb.box(x0, y1 - 4.4, -0.2, x1, y1, h, M_STONE)
+        mb.box(x0, y0 + 4.4, 3.8, x1, y1 - 4.4, h, M_TERRA)
+        xf = x1 if facing == "E" else x0
+        mb.box(min(xf - sgn * 1.4, xf), y0 + 4.6, 0.0, max(xf - sgn * 1.4, xf), y1 - 4.6, 3.8, M_CANT_G)
+        # Canopy + sloped slate cap
+        mb.box(min(xf, xf + sgn * 2.6), y0 - 0.6, 3.6, max(xf, xf + sgn * 2.6), y1 + 0.6, 4.3, M_TRIM)
+        mb.box(x0 - 0.5, y0 - 0.5, h, x1 + 0.5, y1 + 0.5, h + 0.7, M_TRIM)
+        mb.hip_roof(x0 - 0.3, y0 - 0.3, x1 + 0.3, y1 + 0.3, h + 0.7, 2.2, 0.35, M_SLATE)
+
+    # 3. Canteen 1 (L-shaped modern glass dining hall)
+    c1 = ed.get("canteen1")
+    if c1:
+        _bm_dining_block(mb, c1["northBlock"], c1["h"], "S", has_canopy=True)
+        _bm_dining_block(mb, c1["seBlock"], c1["h"] - 0.8, "W", has_canopy=True)
+
+    # 4. Canteen 2
+    c2 = ed.get("canteen2")
+    if c2:
+        _bm_dining_block(mb, c2["mainBlock"], c2["h"], "E", has_canopy=True)
+
+    # 5. East Bathhouse & Service Building (with rooftop solar array)
+    bh = ed.get("bathhouse")
+    if bh:
+        x0, y0, x1, y1 = bh["rect"]
+        h = bh["h"]
+        mb.box(x0, y0, -0.2, x1, y1, h, M_STONE)
+        mb.box(x0 - 0.4, y0 - 0.4, h - 0.4, x1 + 0.4, y1 + 0.4, h + 0.6, M_TRIM)
+        mb.box(x0 + 0.2, y0 - 0.12, 3.6, x1 - 0.2, y1 + 0.12, 6.2, M_GLASS)
+        for sx in range(int(x0) + 7, int(x1) - 6, 9):
+            mb.quad((sx - 3.0, y0 + 8.0, h + 0.8), (sx + 3.0, y0 + 8.0, h + 0.8), (sx + 3.0, y0 + 13.0, h + 2.5), (sx - 3.0, y0 + 13.0, h + 2.5), M_SOLAR)
+            mb.quad((sx - 3.0, y1 - 16.0, h + 0.8), (sx + 3.0, y1 - 16.0, h + 0.8), (sx + 3.0, y1 - 11.0, h + 2.5), (sx - 3.0, y1 - 11.0, h + 2.5), M_SOLAR)
+
+    # 6. East Logistics Building
+    lg = ed.get("logistics")
+    if lg:
+        x0, y0, x1, y1 = lg["rect"]
+        h = lg["h"]
+        mb.box(x0, y0, -0.2, x1, y1, h, M_STONE)
+        mb.box(x0 - 0.35, y0 - 0.35, h - 0.3, x1 + 0.35, y1 + 0.35, h + 0.6, M_TRIM)
+        for fz in (3.2, 6.4, 9.4):
+            mb.box(x0 - 0.1, y0 + 2.0, fz, x1 + 0.1, y1 - 2.0, fz + 1.6, M_DARK)
+
+    # Stone border curbs around the 9 open courtyard gardens
+    for gr in ed.get("courtyardGardens", []):
+        gx0, gy0, gx1, gy1 = gr
+        mb.box(gx0, gy0, 0.0, gx1, gy0 + 0.45, 0.24, M_CURB)
+        mb.box(gx0, gy1 - 0.45, 0.0, gx1, gy1, 0.24, M_CURB)
+        mb.box(gx0, gy0, 0.0, gx0 + 0.45, gy1, 0.24, M_CURB)
+        mb.box(gx1 - 0.45, gy0, 0.0, gx1, gy1, 0.24, M_CURB)
+
+    mb.to_object("East_Dorms_And_Canteens", mats, col)
+
+    # Separate turf mesh for the 9 sunlit green courtyard lawns inside the U/E dorms
+    bm_g = bmesh.new()
+    for gx0, gy0, gx1, gy1 in ed.get("courtyardGardens", []):
+        bm_g.faces.new([
+            bm_g.verts.new((gx0 + 0.4, gy0 + 0.4, 0.09)),
+            bm_g.verts.new((gx1 - 0.4, gy0 + 0.4, 0.09)),
+            bm_g.verts.new((gx1 - 0.4, gy1 - 0.4, 0.09)),
+            bm_g.verts.new((gx0 + 0.4, gy1 - 0.4, 0.09)),
+        ])
+    bmesh.ops.recalc_face_normals(bm_g, faces=bm_g.faces)
+    gm = bpy.data.meshes.new("East_Dorm_Courtyard_Lawns")
+    bm_g.to_mesh(gm)
+    bm_g.free()
+    gm.materials.append(mats["turf"])
+    link_obj(bpy.data.objects.new("East_Dorm_Courtyard_Lawns", gm), col)
 
 
 # ---------------------------------------------------------------------------
@@ -1066,10 +1307,11 @@ def build_terrain_and_water(data, mats, sat_meta, th, col):
         wobj = bpy.data.objects.new(f"Water_{wt['id']}", wmesh)
         link_obj(wobj, col)
 
-    # Longzi Lake east timber boardwalk (matching Photo 01!)
+    # Longzi Lake east timber boardwalk + slim railing posts (matching Photo 01!)
     bw = data.get("boardwalk", [])
     if len(bw) >= 2:
         bm = bmesh.new()
+        bm_r = MultiBM()
         for i in range(len(bw) - 1):
             ax, ay = bw[i]
             bx, by = bw[i + 1]
@@ -1086,18 +1328,24 @@ def build_terrain_and_water(data, mats, sat_meta, th, col):
                 bm.verts.new((bx - nx_v * hw, by - ny_v * hw, z0)),
             ]
             bm.faces.new(v)
+            # Lakeside guardrail posts & top rail
+            rx, ry = ax - nx_v * (hw - 0.15), ay - ny_v * (hw - 0.15)
+            rx2, ry2 = bx - nx_v * (hw - 0.15), by - ny_v * (hw - 0.15)
+            bm_r.box_c(rx, ry, z0, 0.18, 0.18, 1.05, M_BRONZE)
+            bm_r.quad((rx, ry, z0 + 0.96), (rx2, ry2, z0 + 0.96), (rx2, ry2, z0 + 1.06), (rx, ry, z0 + 1.06), M_BRONZE)
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
         bmesh_d = bpy.data.meshes.new("Longzi_Boardwalk")
         bm.to_mesh(bmesh_d)
         bm.free()
         bmesh_d.materials.append(mats["wood_deck"])
         link_obj(bpy.data.objects.new("Longzi_Boardwalk", bmesh_d), col)
+        bm_r.to_object("Longzi_Boardwalk_Railings", mats, col)
 
     # Wet granite ceremonial plazas (prime puddle reflection mirrors!)
     bm_pl = bmesh.new()
     for pl in data["plazas"]:
         x0, y0, x1, y1 = pl["rect"]
-        z = 0.08
+        z = 0.085
         bm_pl.faces.new([
             bm_pl.verts.new((x0, y0, z)), bm_pl.verts.new((x1, y0, z)),
             bm_pl.verts.new((x1, y1, z)), bm_pl.verts.new((x0, y1, z)),
@@ -1109,30 +1357,122 @@ def build_terrain_and_water(data, mats, sat_meta, th, col):
     pmesh.materials.append(mats["wet_plaza"])
     link_obj(bpy.data.objects.new("Ceremonial_Plazas", pmesh), col)
 
-    # Wet asphalt campus avenues (follows ground softly at z+0.06m)
-    bm_rd = bmesh.new()
-    for r in data["roads"]:
-        if r["type"] in ("footway", "service"):
-            continue
-        pts = r["pts"]
-        hw = r["width"] * 0.5
+    # Helper to draw subdivided ribbon along polyline draped on terrain
+    def add_ribbon(target_bm, pts, width, z_off, max_seg=6.0, mat_idx=None, max_z=99.0):
+        hw = width * 0.5
         for i in range(len(pts) - 1):
             ax, ay = pts[i]
             bx, by = pts[i + 1]
             L = math.hypot(bx - ax, by - ay)
-            if L < 1.0:
+            if L < 0.8:
                 continue
             nx_v, ny_v = -(by - ay) / L, (bx - ax) / L
-            za = th.surface_z(ax, ay) + 0.06
-            zb = th.surface_z(bx, by) + 0.06
-            if za > 2.5 or zb > 2.5:
-                continue
-            bm_rd.faces.new([
-                bm_rd.verts.new((ax - nx_v * hw, ay - ny_v * hw, za)),
-                bm_rd.verts.new((ax + nx_v * hw, ay + ny_v * hw, za)),
-                bm_rd.verts.new((bx + nx_v * hw, by + ny_v * hw, zb)),
-                bm_rd.verts.new((bx - nx_v * hw, by - ny_v * hw, zb)),
-            ])
+            n_sub = max(1, int(math.ceil(L / max_seg)))
+            for si in range(n_sub):
+                t0, t1 = si / n_sub, (si + 1) / n_sub
+                sx0, sy0 = ax + (bx - ax) * t0, ay + (by - ay) * t0
+                sx1, sy1 = ax + (bx - ax) * t1, ay + (by - ay) * t1
+                z0 = th.surface_z(sx0, sy0) + z_off
+                z1 = th.surface_z(sx1, sy1) + z_off
+                if z0 > max_z or z1 > max_z:
+                    continue
+                if mat_idx is None:
+                    target_bm.faces.new([
+                        target_bm.verts.new((sx0 - nx_v * hw, sy0 - ny_v * hw, z0)),
+                        target_bm.verts.new((sx0 + nx_v * hw, sy0 + ny_v * hw, z0)),
+                        target_bm.verts.new((sx1 + nx_v * hw, sy1 + ny_v * hw, z1)),
+                        target_bm.verts.new((sx1 - nx_v * hw, sy1 - ny_v * hw, z1)),
+                    ])
+                else:
+                    target_bm.quad(
+                        (sx0 - nx_v * hw, sy0 - ny_v * hw, z0),
+                        (sx0 + nx_v * hw, sy0 + ny_v * hw, z0),
+                        (sx1 + nx_v * hw, sy1 + ny_v * hw, z1),
+                        (sx1 - nx_v * hw, sy1 - ny_v * hw, z1),
+                        mat_idx,
+                    )
+
+    # 4-tier vehicular wet asphalt roads (RECOVERED all 73 in-campus OSM service ways!)
+    bm_rd = bmesh.new()
+    mb_road_det = MultiBM()
+    tier_z_base = {
+        "parking_aisle": 0.045,
+        "campus_lane": 0.052,
+        "arterial": 0.060,
+        "campus_main": 0.068,
+    }
+    for r_idx, r in enumerate(data["roads"]):
+        tier = r.get("tier", "campus_lane")
+        pts = r["pts"]
+        w = r["width"]
+        hw = w * 0.5
+        rz_j = (r_idx % 13) * 0.0009
+        road_z = tier_z_base.get(tier, 0.052) + rz_j
+        # Keep wet asphalt surface continuous for puddles & reflections (staggered to avoid intersection Z-fighting!)
+        add_ribbon(bm_rd, pts, w, road_z, max_seg=14.0, mat_idx=None, max_z=2.6)
+        if tier in ("arterial", "campus_main", "campus_lane"):
+            curb_w = 0.36 if tier in ("arterial", "campus_main") else 0.24
+            curb_z = (0.15 if tier in ("arterial", "campus_main") else 0.115) + rz_j * 0.7
+            sw_w = 2.2 if tier == "campus_main" else 0.0
+            for i in range(len(pts) - 1):
+                ax, ay = pts[i]
+                bx, by = pts[i + 1]
+                L = math.hypot(bx - ax, by - ay)
+                if L < 1.2:
+                    continue
+                za, zb = th.surface_z(ax, ay), th.surface_z(bx, by)
+                if za > 2.5 or zb > 2.5:
+                    continue
+                ux, uy = (bx - ax) / L, (by - ay) / L
+                nx_v, ny_v = -uy, ux
+                seg_j = (i % 3) * 0.0006
+                # Raised concrete curbs on both sides
+                for sgn in (-1.0, 1.0):
+                    off = sgn * (hw + curb_w * 0.5)
+                    p0 = (ax + nx_v * off, ay + ny_v * off)
+                    p1 = (bx + nx_v * off, by + ny_v * off)
+                    add_ribbon(mb_road_det, [p0, p1], curb_w, curb_z + seg_j, max_seg=16.0, mat_idx=M_CURB, max_z=2.6)
+                    if sw_w > 0.0:
+                        sw_off = sgn * (hw + curb_w + sw_w * 0.5)
+                        sp0 = (ax + nx_v * sw_off, ay + ny_v * sw_off)
+                        sp1 = (bx + nx_v * sw_off, by + ny_v * sw_off)
+                        add_ribbon(mb_road_det, [sp0, sp1], sw_w, 0.128 + rz_j * 0.6 + seg_j, max_seg=16.0, mat_idx=M_FOOT, max_z=2.6)
+                # White dashed lane centerlines on arterial & campus_main roads
+                if tier in ("arterial", "campus_main") and L >= 6.0:
+                    dash_len, gap_len = 3.2, 4.4
+                    pos = 1.5
+                    while pos + dash_len < L - 1.0:
+                        d0x, d0y = ax + ux * pos, ay + uy * pos
+                        d1x, d1y = ax + ux * (pos + dash_len), ay + uy * (pos + dash_len)
+                        add_ribbon(mb_road_det, [(d0x, d0y), (d1x, d1y)], 0.22, road_z + 0.018, max_seg=10.0, mat_idx=M_MARK, max_z=2.6)
+                        pos += dash_len + gap_len
+
+    # Parking lots (asphalt pads + crisp painted white bay stripes)
+    for pk in data.get("parkingLots", []):
+        x0, y0, x1, y1 = pk["rect"]
+        bm_rd.faces.new([
+            bm_rd.verts.new((x0, y0, 0.04)), bm_rd.verts.new((x1, y0, 0.04)),
+            bm_rd.verts.new((x1, y1, 0.04)), bm_rd.verts.new((x0, y1, 0.04)),
+        ])
+        sx, sy = x1 - x0, y1 - y0
+        if sy >= sx:
+            # Rows along Y, stalls across X
+            cols = max(2, pk.get("bays", 2))
+            cw = (sx - 4.0) / cols
+            for ci in range(cols):
+                bx0 = x0 + 2.0 + ci * cw
+                bx1 = bx0 + cw * 0.42
+                for sy_p in range(int(y0) + 4, int(y1) - 3, 4):
+                    mb_road_det.quad((bx0, sy_p - 0.08, 0.062), (bx1, sy_p - 0.08, 0.062), (bx1, sy_p + 0.08, 0.062), (bx0, sy_p + 0.08, 0.062), M_MARK)
+        else:
+            rows = max(2, pk.get("bays", 2))
+            rh = (sy - 4.0) / rows
+            for ri in range(rows):
+                by0 = y0 + 2.0 + ri * rh
+                by1 = by0 + rh * 0.44
+                for sx_p in range(int(x0) + 4, int(x1) - 3, 4):
+                    mb_road_det.quad((sx_p - 0.08, by0, 0.062), (sx_p + 0.08, by0, 0.062), (sx_p + 0.08, by1, 0.062), (sx_p - 0.08, by1, 0.062), M_MARK)
+
     bmesh.ops.recalc_face_normals(bm_rd, faces=bm_rd.faces)
     rmesh = bpy.data.meshes.new("Campus_Wet_Roads")
     bm_rd.to_mesh(rmesh)
@@ -1140,7 +1480,30 @@ def build_terrain_and_water(data, mats, sat_meta, th, col):
     rmesh.materials.append(mats["wet_asphalt"])
     link_obj(bpy.data.objects.new("Campus_Wet_Roads", rmesh), col)
 
-    # Sports track + East vibrant blue/teal tennis & basketball courts!
+    # Distinct warm pale-ochre stone pedestrian footways & Cultural Hill trails (staggered to avoid crossing Z-fight!)
+    for fw_idx, fw in enumerate(data.get("footways", [])):
+        pts = fw["pts"]
+        w = fw.get("width", 3.0)
+        z_off = (0.22 if fw.get("kind") == "hill_trail" else 0.094) + (fw_idx % 11) * 0.0018
+        for si in range(len(pts) - 1):
+            add_ribbon(mb_road_det, [pts[si], pts[si + 1]], w, z_off + (si % 3) * 0.0007, max_seg=5.0, mat_idx=M_FOOT, max_z=30.0)
+
+    # Central Park circular stone hub pad capping the converging garden trails cleanly (zero star Z-fight!)
+    hub_cx, hub_cy, hub_r, hub_z = -106.0, -88.0, 9.5, 0.122
+    hub_ring = [(hub_cx + hub_r * math.cos(2.0 * math.pi * k / 28), hub_cy + hub_r * math.sin(2.0 * math.pi * k / 28), hub_z) for k in range(28)]
+    mb_road_det._add_face([mb_road_det.bm.verts.new(p) for p in hub_ring], M_FOOT, smooth=False)
+    curb_ring = [(hub_cx + (hub_r + 0.45) * math.cos(2.0 * math.pi * k / 28), hub_cy + (hub_r + 0.45) * math.sin(2.0 * math.pi * k / 28)) for k in range(28)]
+    for k in range(28):
+        p0, p1 = curb_ring[k], curb_ring[(k + 1) % 28]
+        mb_road_det.quad((p0[0], p0[1], 0.0), (p1[0], p1[1], 0.0), (p1[0], p1[1], hub_z + 0.02), (p0[0], p0[1], hub_z + 0.02), M_CURB)
+
+    # Low clipped boxwood hedge borders
+    for hx0, hy0, hx1, hy1 in data.get("hedges", []):
+        mb_road_det.box(hx0, hy0, 0.0, hx1, hy1, 1.15, M_HEDGE)
+
+    mb_road_det.to_object("Campus_Curbs_Footways_Hedges", mats, col)
+
+    # Sports: true rounded-end 400m stadium oval + grandstand + detailed east courts!
     def add_rect(name, r, z, mat):
         bm_s = bmesh.new()
         bm_s.faces.new([
@@ -1154,44 +1517,192 @@ def build_terrain_and_water(data, mats, sat_meta, th, col):
         sm.materials.append(mat)
         link_obj(bpy.data.objects.new(name, sm), col)
 
+    def capsule_pts(cx, cy, straight, rad, seg_half=20):
+        hs = straight * 0.5
+        pts = []
+        for k in range(seg_half + 1):
+            a = math.pi * k / seg_half  # 0 -> pi (north semicircle)
+            pts.append((cx + rad * math.cos(a), cy + hs + rad * math.sin(a)))
+        for k in range(seg_half + 1):
+            a = math.pi + math.pi * k / seg_half  # pi -> 2pi (south semicircle)
+            pts.append((cx + rad * math.cos(a), cy - hs + rad * math.sin(a)))
+        return pts
+
+    def add_poly_obj(name, poly, z, mat):
+        bm_s = bmesh.new()
+        f = bm_s.faces.new([bm_s.verts.new((p[0], p[1], z)) for p in poly])
+        bmesh.ops.triangulate(bm_s, faces=[f])
+        bmesh.ops.recalc_face_normals(bm_s, faces=bm_s.faces)
+        sm = bpy.data.meshes.new(name)
+        bm_s.to_mesh(sm)
+        bm_s.free()
+        sm.materials.append(mat)
+        link_obj(bpy.data.objects.new(name, sm), col)
+
+    def add_closed_line(mb_t, poly, width, z, mat_idx):
+        for i in range(len(poly)):
+            ax, ay = poly[i]
+            bx, by = poly[(i + 1) % len(poly)]
+            L = math.hypot(bx - ax, by - ay)
+            if L < 0.2:
+                continue
+            nx_v, ny_v = -(by - ay) / L * (width * 0.5), (bx - ax) / L * (width * 0.5)
+            mb_t.quad((ax - nx_v, ay - ny_v, z), (ax + nx_v, ay + ny_v, z), (bx + nx_v, by + ny_v, z), (bx - nx_v, by - ny_v, z), mat_idx)
+
+    def add_rect_lines(mb_t, r, width, z, mat_idx):
+        x0, y0, x1, y1 = r
+        add_closed_line(mb_t, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], width, z, mat_idx)
+
+    def add_fence_perimeter(mb_t, r, height=3.2):
+        x0, y0, x1, y1 = r
+        corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        for i in range(4):
+            ax, ay = corners[i]
+            bx, by = corners[(i + 1) % 4]
+            L = math.hypot(bx - ax, by - ay)
+            n_posts = max(2, int(L / 8.0))
+            for k in range(n_posts + 1):
+                px = ax + (bx - ax) * (k / n_posts)
+                py = ay + (by - ay) * (k / n_posts)
+                mb_t.box_c(px, py, 0.0, 0.14, 0.14, height, M_FENCE)
+            # Top & mid slim rails
+            for rz in (height * 0.5, height - 0.08):
+                nx_v, ny_v = -(by - ay) / L * 0.05, (bx - ax) / L * 0.05
+                mb_t.quad((ax - nx_v, ay - ny_v, rz), (bx - nx_v, by - ny_v, rz), (bx - nx_v, by - ny_v, rz + 0.08), (ax - nx_v, ay - ny_v, rz + 0.08), M_FENCE)
+
+    mb_sp = MultiBM()
     tr = data["sports"]["track"]
-    add_rect("Track_Red", [tr["cx"] - tr["width"] * 0.48, tr["cy"] - tr["length"] * 0.48, tr["cx"] + tr["width"] * 0.48, tr["cy"] + tr["length"] * 0.48], 0.08, mats["track_red"])
-    add_rect("Track_Turf", [tr["cx"] - tr["width"] * 0.31, tr["cy"] - tr["length"] * 0.32, tr["cx"] + tr["width"] * 0.31, tr["cy"] + tr["length"] * 0.32], 0.11, mats["turf"])
+    st_len = tr.get("straight", 84.0)
+    tr_rad = tr.get("radius", 47.0)
+    outer_oval = capsule_pts(tr["cx"], tr["cy"], st_len, tr_rad, 20)
+    inner_oval = capsule_pts(tr["cx"], tr["cy"], st_len, tr_rad - 11.2, 20)
+    add_poly_obj("Track_Red", outer_oval, 0.08, mats["track_red"])
+    add_poly_obj("Track_Turf", inner_oval, 0.11, mats["turf"])
+    # White running lane ovals + soccer pitch markings
+    for lr in (tr_rad - 1.2, tr_rad - 5.2, tr_rad - 9.2, tr_rad - 11.2):
+        add_closed_line(mb_sp, capsule_pts(tr["cx"], tr["cy"], st_len, lr, 18), 0.16, 0.118, M_MARK)
+    sx0, sy0, sx1, sy1 = tr["cx"] - 31.0, tr["cy"] - 48.0, tr["cx"] + 31.0, tr["cy"] + 48.0
+    add_rect_lines(mb_sp, [sx0, sy0, sx1, sy1], 0.18, 0.125, M_MARK)
+    add_closed_line(mb_sp, [(sx0, tr["cy"]), (sx1, tr["cy"])], 0.18, 0.125, M_MARK)
+    add_closed_line(mb_sp, [(tr["cx"] + 9.0 * math.cos(2 * math.pi * k / 20), tr["cy"] + 9.0 * math.sin(2 * math.pi * k / 20)) for k in range(20)], 0.18, 0.125, M_MARK)
+    # West concrete grandstand with stepped seating tiers + white structural canopy!
+    gs = tr.get("grandstand")
+    if gs:
+        gx0, gy0, gx1, gy1 = gs
+        tiers = 6
+        for ti in range(tiers):
+            tx0 = gx0 + (gx1 - gx0) * (tiers - 1 - ti) / tiers
+            tx1 = gx1
+            tz = (ti + 1) * 1.15
+            mb_sp.box(tx0, gy0, 0.0, tx1, gy1, tz, M_CURB if ti % 2 == 0 else M_STONE)
+        # Canopy roof & slim steel columns
+        mb_sp.box(gx0 - 0.8, gy0 - 1.0, 9.8, gx1 + 1.8, gy1 + 1.0, 10.6, M_TRIM)
+        mb_sp.box(gx0 - 0.5, gy0 - 0.6, 10.6, gx1 + 1.2, gy1 + 0.6, 11.1, M_SLATE)
+        for cy_p in (gy0 + 3.0, gy0 + 34.0, gy0 + 68.0, gy1 - 3.0):
+            mb_sp.box_c(gx0 + 1.0, cy_p, 0.0, 0.7, 0.7, 9.8, M_BRONZE)
+
+    # East sports courts: red surrounds, 8 teal tennis courts + nets, mini-soccer + goals, 4 blue basketball + hoops
     for c in data["sports"].get("east_courts", []):
-        cmap = {"tennis_teal": mats["court_teal"], "soccer_turf": mats["turf"], "basketball_blue": mats["court_blue"]}
-        add_rect(f"Court_{c['id']}", c["rect"], 0.10, cmap.get(c["sport"], mats["court_teal"]))
+        cid = c["id"]
+        if cid == "tennis_bank":
+            mb_sp.box(c["rect"][0], c["rect"][1], 0.02, c["rect"][2], c["rect"][3], 0.085, M_COURT_R)
+            add_fence_perimeter(mb_sp, c["rect"], 3.4)
+            for sc in c.get("subcourts", []):
+                add_rect(f"Tennis_{sc[0]}_{sc[1]}", sc, 0.105, mats["court_teal"])
+                add_rect_lines(mb_sp, sc, 0.14, 0.122, M_MARK)
+                mcx, mcy = (sc[0] + sc[2]) * 0.5, (sc[1] + sc[3]) * 0.5
+                # Center net + posts
+                mb_sp.box(sc[0] + 0.6, mcy - 0.06, 0.11, sc[2] - 0.6, mcy + 0.06, 1.02, M_MARK)
+                mb_sp.box_c(sc[0] + 0.6, mcy, 0.1, 0.14, 0.14, 1.12, M_FENCE)
+                mb_sp.box_c(sc[2] - 0.6, mcy, 0.1, 0.14, 0.14, 1.12, M_FENCE)
+        elif cid == "mini_soccer":
+            add_rect("Court_MiniSoccer", c["rect"], 0.095, mats["turf"])
+            add_fence_perimeter(mb_sp, c["rect"], 3.2)
+            r = c["rect"]
+            add_rect_lines(mb_sp, [r[0] + 3.0, r[1] + 4.0, r[2] - 3.0, r[3] - 4.0], 0.16, 0.12, M_MARK)
+            mcy = (r[1] + r[3]) * 0.5
+            mcx = (r[0] + r[2]) * 0.5
+            add_closed_line(mb_sp, [(r[0] + 3.0, mcy), (r[2] - 3.0, mcy)], 0.16, 0.12, M_MARK)
+            # 2 Soccer goals
+            for gy_p in (r[1] + 4.0, r[3] - 4.0):
+                mb_sp.box_c(mcx - 3.6, gy_p, 0.1, 0.16, 0.16, 2.4, M_MARK)
+                mb_sp.box_c(mcx + 3.6, gy_p, 0.1, 0.16, 0.16, 2.4, M_MARK)
+                mb_sp.box(mcx - 3.6, gy_p - 0.08, 2.34, mcx + 3.6, gy_p + 0.08, 2.5, M_MARK)
+        elif cid == "basketball_bank":
+            mb_sp.box(c["rect"][0], c["rect"][1], 0.02, c["rect"][2], c["rect"][3], 0.085, M_COURT_R)
+            add_fence_perimeter(mb_sp, c["rect"], 3.0)
+            for sc in c.get("subcourts", []):
+                add_rect(f"Basket_{sc[0]}_{sc[1]}", sc, 0.105, mats["court_blue"])
+                add_rect_lines(mb_sp, sc, 0.14, 0.122, M_MARK)
+                mcy = (sc[1] + sc[3]) * 0.5
+                add_closed_line(mb_sp, [((sc[0] + sc[2]) * 0.5, sc[1]), ((sc[0] + sc[2]) * 0.5, sc[3])], 0.14, 0.122, M_MARK)
+                # 2 Basketball hoop poles + white backboards
+                for hx, sgn in ((sc[0] + 0.5, 1.0), (sc[2] - 0.5, -1.0)):
+                    mb_sp.box_c(hx, mcy, 0.1, 0.18, 0.18, 3.2, M_BRONZE)
+                    mb_sp.box_c(hx + sgn * 0.65, mcy, 2.85, 0.12, 1.75, 1.05, M_TRIM)
+
+    mb_sp.to_object("Campus_Sports_Details", mats, col)
 
 
 # ---------------------------------------------------------------------------
-# Multi-cluster instanced foliage & classical lamps
+# Organic multi-cluster instanced foliage (18-22 irregular sub-clusters!)
 # ---------------------------------------------------------------------------
 def build_tree_meshes(mats):
-    def make_tree(name, leaf_mat, clusters, trunk_h, r_base, r_top, seed):
+    def make_tree(name, leaf_mat, base_r, canopy_z, crown_h, droop, trunk_h, r_base, r_top, n_clusters, seed, is_pine=False):
         rng = random.Random(seed)
         bm = bmesh.new()
-        # Tapered trunk + 3 forked boughs (material 0 = bark)
+        # Tapered trunk + 4 forked boughs (material 0 = bark)
         bmesh.ops.create_cone(
             bm, cap_ends=False, segments=7, radius1=r_base, radius2=r_top, depth=trunk_h,
             matrix=Matrix.Translation((0.0, 0.0, trunk_h * 0.5)),
         )
-        for bi in range(3):
-            ba = bi * (2.0 * math.pi / 3.0) + rng.uniform(-0.3, 0.3)
-            m_b = Matrix.Translation((0, 0, trunk_h * 0.65)) @ Matrix.Rotation(ba, 4, "Z") @ Matrix.Rotation(0.55, 4, "X") @ Matrix.Translation((0, 0, 1.4))
-            bmesh.ops.create_cone(bm, cap_ends=False, segments=5, radius1=r_top * 0.72, radius2=r_top * 0.32, depth=2.8, matrix=m_b)
+        for bi in range(4):
+            ba = bi * (0.5 * math.pi) + rng.uniform(-0.35, 0.35)
+            m_b = Matrix.Translation((0, 0, trunk_h * 0.62)) @ Matrix.Rotation(ba, 4, "Z") @ Matrix.Rotation(0.58, 4, "X") @ Matrix.Translation((0, 0, 1.35))
+            bmesh.ops.create_cone(bm, cap_ends=False, segments=5, radius1=r_top * 0.68, radius2=r_top * 0.28, depth=2.7, matrix=m_b)
         for f in bm.faces:
             f.material_index = 0
             f.smooth = True
 
-        # Overlapping organic canopy clusters (material 1 = foliage)
+        # Generate 18-22 irregular organic displaced foliage sub-clusters (subdivisions=1 keeps GLB super lean!)
+        clusters = []
+        if is_pine:
+            tiers = 6
+            for ti in range(tiers):
+                frac = ti / (tiers - 1)
+                zz = canopy_z + frac * crown_h
+                ring_r = base_r * (1.0 - frac * 0.78)
+                n_ring = 4 if ti < 3 else (3 if ti < 5 else 1)
+                for ri in range(n_ring):
+                    ang = 2.0 * math.pi * ri / max(1, n_ring) + ti * 0.9
+                    ox = 0.0 if n_ring == 1 else math.cos(ang) * ring_r * 0.45
+                    oy = 0.0 if n_ring == 1 else math.sin(ang) * ring_r * 0.45
+                    rx = max(0.75, ring_r * rng.uniform(0.72, 0.96))
+                    ry = max(0.75, ring_r * rng.uniform(0.72, 0.96))
+                    rz = max(0.7, crown_h * rng.uniform(0.16, 0.22))
+                    clusters.append((ox, oy, zz, rx, ry, rz))
+        else:
+            # Core crown + outer asymmetric lobes + upper sprigs for rich feathery silhouette
+            clusters.append((0.0, 0.0, canopy_z + crown_h * 0.25, base_r * 0.58, base_r * 0.56, crown_h * 0.42))
+            for ci in range(n_clusters - 1):
+                ang = (2.0 * math.pi * ci / (n_clusters - 1)) * 2.39996 + rng.uniform(-0.22, 0.22)  # golden angle
+                rad_f = rng.uniform(0.28, 0.92)
+                elev = rng.uniform(-0.25, 0.85)
+                ox = math.cos(ang) * base_r * rad_f
+                oy = math.sin(ang) * base_r * rad_f
+                oz = canopy_z + crown_h * (0.28 + elev * 0.56) - (rad_f * droop)
+                cr = base_r * rng.uniform(0.32, 0.52)
+                clusters.append((ox, oy, oz, cr * rng.uniform(0.85, 1.2), cr * rng.uniform(0.85, 1.2), cr * rng.uniform(0.72, 1.08 + droop * 0.16)))
+
         n_trunk_faces = len(bm.faces)
         for cx, cy, cz, rx, ry, rz in clusters:
-            ret = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)
+            ret = bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0)
             for v in ret["verts"]:
-                n = (math.sin(v.co.x * 4.3 + seed) * math.cos(v.co.y * 3.9 - seed) * 0.24
-                     + math.sin(v.co.z * 5.7 + v.co.x * 2.1) * 0.12)
+                n = (math.sin(v.co.x * 4.7 + cx * 1.3 + seed) * math.cos(v.co.y * 4.1 - cy * 1.1) * 0.28
+                     + math.sin(v.co.z * 5.9 + v.co.x * 2.5) * 0.14)
                 v.co.x = v.co.x * rx * (1.0 + n) + cx
-                v.co.y = v.co.y * ry * (1.0 - n * 0.75) + cy
-                v.co.z = v.co.z * rz * (1.0 + n * 0.55) + cz
+                v.co.y = v.co.y * ry * (1.0 - n * 0.72) + cy
+                v.co.z = v.co.z * rz * (1.0 + n * 0.52) + cz
         for fi, f in enumerate(bm.faces):
             if fi >= n_trunk_faces:
                 f.material_index = 1
@@ -1205,31 +1716,10 @@ def build_tree_meshes(mats):
         mesh.materials.append(leaf_mat)
         return mesh
 
-    plane_a = make_tree(
-        "Tree_PlaneA", mats["foliage_plane"],
-        [(0, 0, 7.6, 3.0, 2.9, 2.2), (1.9, 1.0, 6.7, 2.2, 2.0, 1.8), (-1.8, 0.9, 6.5, 2.1, 2.2, 1.7),
-         (0.3, -2.0, 6.8, 2.3, 2.0, 1.7), (-1.2, -1.4, 7.9, 2.0, 1.9, 1.6), (1.4, -1.1, 8.2, 1.9, 2.0, 1.6),
-         (0.1, 0.2, 9.4, 2.1, 2.0, 1.6)],
-        5.8, 0.42, 0.20, 101,
-    )
-    plane_b = make_tree(
-        "Tree_PlaneB", mats["foliage_olive"],
-        [(0, 0, 7.1, 2.8, 2.7, 2.3), (1.7, -0.9, 6.3, 2.1, 2.0, 1.6), (-1.6, 1.2, 6.6, 2.3, 1.9, 1.8),
-         (-0.2, -1.6, 7.8, 1.9, 1.9, 1.5), (0.8, 1.6, 7.9, 2.0, 1.8, 1.6), (0.0, 0.0, 9.0, 1.8, 1.9, 1.5)],
-        5.4, 0.38, 0.18, 202,
-    )
-    willow = make_tree(
-        "Tree_Willow", mats["foliage_willow"],
-        [(0, 0, 6.6, 3.2, 3.1, 2.6), (2.2, 0.6, 5.2, 2.0, 2.0, 2.5), (-2.1, 0.8, 5.0, 2.1, 1.9, 2.5),
-         (0.4, -2.2, 5.1, 2.0, 2.1, 2.4), (-0.7, 2.1, 5.3, 2.0, 1.9, 2.3), (0.0, 0.0, 8.2, 2.2, 2.2, 1.9)],
-        4.6, 0.38, 0.18, 303,
-    )
-    pine = make_tree(
-        "Tree_Pine", mats["foliage_pine"],
-        [(0, 0, 3.8, 2.8, 2.8, 1.5), (0, 0, 5.6, 2.3, 2.3, 1.5), (0, 0, 7.4, 1.8, 1.8, 1.4),
-         (0, 0, 9.1, 1.3, 1.3, 1.3), (0, 0, 10.6, 0.8, 0.8, 1.1)],
-        5.2, 0.30, 0.14, 404,
-    )
+    plane_a = make_tree("Tree_PlaneA", mats["foliage_plane"], 3.9, 6.2, 4.4, 0.5, 5.8, 0.42, 0.20, 20, 101)
+    plane_b = make_tree("Tree_PlaneB", mats["foliage_olive"], 3.6, 5.9, 4.1, 0.4, 5.4, 0.38, 0.18, 19, 202)
+    willow = make_tree("Tree_Willow", mats["foliage_willow"], 3.8, 5.8, 3.8, 2.2, 4.6, 0.38, 0.18, 21, 303)
+    pine = make_tree("Tree_Pine", mats["foliage_pine"], 2.9, 3.6, 7.2, 0.0, 5.2, 0.30, 0.14, 18, 404, is_pine=True)
     return {0: plane_a, 1: willow, 2: pine, 3: plane_b}
 
 
@@ -1515,9 +2005,27 @@ def build_materials(sat_path):
         return m, (b, ramp, col_ramp, r_map, bmp, dry_col, dry_rough, wet_dark)
 
     mats["wet_asphalt"], dyn["asphalt"] = make_wet_surface("HENAU_WetAsphalt", (0.10, 0.11, 0.13), 0.82, 0.34)
-    mats["wet_plaza"], dyn["plaza"] = make_wet_surface("HENAU_WetPlaza", (0.56, 0.53, 0.48), 0.72, 0.48)
+    mats["wet_plaza"], dyn["plaza"] = make_wet_surface("HENAU_WetPlaza", (0.58, 0.54, 0.48), 0.72, 0.48)
+    # Add crisp granite slab grid joint bump on Ceremonial_Plazas
+    pnt = mats["wet_plaza"].node_tree
+    pb = dyn["plaza"][0]
+    pgeom = pnt.nodes.new("ShaderNodeNewGeometry")
+    pbrk = pnt.nodes.new("ShaderNodeTexBrick")
+    pbrk.inputs["Scale"].default_value = 0.55
+    pbrk.inputs["Mortar Size"].default_value = 0.035
+    pbrk.inputs["Mortar Smooth"].default_value = 0.25
+    pbrk.inputs["Color1"].default_value = (1.0, 1.0, 1.0, 1.0)
+    pbrk.inputs["Color2"].default_value = (0.86, 0.86, 0.86, 1.0)
+    pbrk.inputs["Mortar"].default_value = (0.15, 0.15, 0.15, 1.0)
+    pnt.links.new(pgeom.outputs["Position"], pbrk.inputs["Vector"])
+    pbmp = pnt.nodes.new("ShaderNodeBump")
+    pbmp.inputs["Strength"].default_value = 0.14
+    pbmp.inputs["Distance"].default_value = 0.04
+    pnt.links.new(pbrk.outputs["Fac"], pbmp.inputs["Height"])
+    pnt.links.new(dyn["plaza"][4].outputs["Normal"], pbmp.inputs["Normal"])
+    pnt.links.new(pbmp.outputs["Normal"], pb.inputs["Normal"])
 
-    # 12. Foliage with per-instance random color variation + subsurface translucency!
+    # 12. Foliage with per-instance random color variation + micro-leaf bump + subsurface translucency!
     def make_foliage(name, col_a, col_b):
         m, nt, b, _ = new_mat(name)
         oi = nt.nodes.new("ShaderNodeObjectInfo")
@@ -1526,6 +2034,16 @@ def build_materials(sat_path):
         cr.color_ramp.elements[1].color = (*col_b, 1.0)
         nt.links.new(oi.outputs["Random"], cr.inputs["Fac"])
         nt.links.new(cr.outputs["Color"], b.inputs["Base Color"])
+        g_f = nt.nodes.new("ShaderNodeNewGeometry")
+        fn = nt.nodes.new("ShaderNodeTexNoise")
+        fn.inputs["Scale"].default_value = 11.5
+        fn.inputs["Detail"].default_value = 5.0
+        nt.links.new(g_f.outputs["Position"], fn.inputs["Vector"])
+        fb = nt.nodes.new("ShaderNodeBump")
+        fb.inputs["Strength"].default_value = 0.22
+        fb.inputs["Distance"].default_value = 0.06
+        nt.links.new(fn.outputs["Fac"], fb.inputs["Height"])
+        nt.links.new(fb.outputs["Normal"], b.inputs["Normal"])
         set_bsdf(b, "Roughness", 0.72)
         set_bsdf(b, ["Subsurface Weight", "Subsurface"], 0.06)
         set_bsdf(b, ["Coat Roughness", "Clearcoat Roughness"], 0.14)
@@ -1535,14 +2053,47 @@ def build_materials(sat_path):
     mats["foliage_olive"], dyn["fol_olive"] = make_foliage("HENAU_OliveLeaf", (0.05, 0.13, 0.03), (0.13, 0.24, 0.05))
     mats["foliage_willow"], dyn["fol_willow"] = make_foliage("HENAU_WillowLeaf", (0.05, 0.16, 0.03), (0.14, 0.26, 0.055))
     mats["foliage_pine"], dyn["fol_pine"] = make_foliage("HENAU_PineLeaf", (0.02, 0.065, 0.02), (0.05, 0.12, 0.035))
-    def simple_mat(name, col, rough=0.80, em=None, em_s=0.0):
+
+    def simple_mat(name, col, rough=0.80, em=None, em_s=0.0, metallic=0.0):
         m, _, b, _ = new_mat(name)
         set_bsdf(b, "Base Color", (*col, 1.0))
         set_bsdf(b, "Roughness", rough)
+        set_bsdf(b, "Metallic", metallic)
         if em is not None:
             set_bsdf(b, ["Emission Color", "Emission"], (*em, 1.0))
             set_bsdf(b, "Emission Strength", em_s)
         return m, b
+
+    # 13. v4 dedicated ground, road-tier, East Dorm/Canteen & sports materials
+    m_fw, nt_fw, b_fw, _ = new_mat("HENAU_Footway")
+    g_fw = nt_fw.nodes.new("ShaderNodeNewGeometry")
+    brk_fw = nt_fw.nodes.new("ShaderNodeTexBrick")
+    brk_fw.inputs["Scale"].default_value = 0.85
+    brk_fw.inputs["Mortar Size"].default_value = 0.04
+    brk_fw.inputs["Color1"].default_value = (0.58, 0.50, 0.36, 1.0)
+    brk_fw.inputs["Color2"].default_value = (0.51, 0.43, 0.30, 1.0)
+    brk_fw.inputs["Mortar"].default_value = (0.28, 0.24, 0.18, 1.0)
+    nt_fw.links.new(g_fw.outputs["Position"], brk_fw.inputs["Vector"])
+    nt_fw.links.new(brk_fw.outputs["Color"], b_fw.inputs["Base Color"])
+    bmp_fw = nt_fw.nodes.new("ShaderNodeBump")
+    bmp_fw.inputs["Strength"].default_value = 0.14
+    bmp_fw.inputs["Distance"].default_value = 0.03
+    nt_fw.links.new(brk_fw.outputs["Fac"], bmp_fw.inputs["Height"])
+    nt_fw.links.new(bmp_fw.outputs["Normal"], b_fw.inputs["Normal"])
+    set_bsdf(b_fw, "Roughness", 0.72)
+    set_bsdf(b_fw, ["Coat Roughness", "Clearcoat Roughness"], 0.12)
+    mats["footway"] = m_fw
+    dyn["footway_bsdf"] = b_fw
+
+    mats["curb"], _ = simple_mat("HENAU_Curb", (0.52, 0.52, 0.50), 0.78)
+    mats["lane_mark"], _ = simple_mat("HENAU_LaneMark", (0.86, 0.86, 0.83), 0.58)
+    mats["dorm_terracotta"], dyn["terra_bsdf"] = simple_mat("HENAU_DormTerracotta", (0.52, 0.23, 0.12), 0.64)
+    mats["canteen_glass"], dyn["canteen_glass_bsdf"] = simple_mat("HENAU_CanteenGlass", (0.09, 0.14, 0.19), 0.07, (1.0, 0.78, 0.42), 0.0, metallic=0.22)
+    set_bsdf(dyn["canteen_glass_bsdf"], ["Coat Weight", "Clearcoat"], 1.0)
+    mats["solar_panel"], _ = simple_mat("HENAU_SolarPanel", (0.03, 0.06, 0.16), 0.14, metallic=0.78)
+    mats["hedge"], _ = simple_mat("HENAU_Hedge", (0.035, 0.13, 0.032), 0.86)
+    mats["court_red"], _ = simple_mat("HENAU_CourtRed", (0.48, 0.14, 0.11), 0.60)
+    mats["fence"], _ = simple_mat("HENAU_Fence", (0.07, 0.22, 0.12), 0.46, metallic=0.55)
 
     mats["bark"], _ = simple_mat("HENAU_Bark", (0.20, 0.14, 0.09), 0.90)
     mats["wood_deck"], _ = simple_mat("HENAU_Boardwalk", (0.39, 0.26, 0.15), 0.65)
@@ -1661,19 +2212,23 @@ def update_lighting_and_weather(hour, weather, wetness_ov, rain_ov, fog_ov, worl
         bpy.context.scene.view_settings.exposure = 0.25
     else:
         world_refs["mist_mix"].inputs[2].default_value = (0.64, 0.75, 0.88, 1.0)
-        bpy.context.scene.view_settings.exposure = -0.72
+        bpy.context.scene.view_settings.exposure = -0.68
 
-    # Update architectural wetness & glowing night windows
+    # Update architectural wetness & glowing night windows / dining halls
     set_bsdf(dyn["limestone_bsdf"], ["Coat Weight", "Clearcoat"], wet * 0.50)
     set_bsdf(dyn["limestone_bsdf"], "Roughness", max(0.24, 0.58 - wet * 0.30))
     set_bsdf(dyn["trim_bsdf"], ["Coat Weight", "Clearcoat"], wet * 0.45)
     set_bsdf(dyn["slate_bsdf"], ["Coat Weight", "Clearcoat"], wet * 0.95)
     set_bsdf(dyn["slate_bsdf"], "Roughness", max(0.08, 0.44 - wet * 0.32))
+    set_bsdf(dyn["terra_bsdf"], ["Coat Weight", "Clearcoat"], wet * 0.45)
+    set_bsdf(dyn["footway_bsdf"], ["Coat Weight", "Clearcoat"], wet * 0.65)
+    set_bsdf(dyn["footway_bsdf"], "Roughness", max(0.28, 0.72 - wet * 0.36))
     set_bsdf(dyn["terrain_bsdf"], ["Coat Weight", "Clearcoat"], wet * 0.40)
 
     em_win = max(0.0, night * 7.0 + (rain * 1.4 if elev_deg < 22 else 0.0))
     set_bsdf(dyn["room_warm_bsdf"], "Emission Strength", em_win)
     set_bsdf(dyn["room_cool_bsdf"], "Emission Strength", em_win * 0.82)
+    set_bsdf(dyn["canteen_glass_bsdf"], "Emission Strength", night * 4.2 + (rain * 0.8 if elev_deg < 22 else 0.0))
     set_bsdf(dyn["skylight_bsdf"], "Emission Strength", night * 2.2)
     set_bsdf(dyn["curtain_bsdf"], "Emission Strength", night * 1.8)
     set_bsdf(dyn["lamp_globe"], "Emission Strength", 26.0 if (night > 0.18 or rain > 0.4) else 0.5)
@@ -1764,9 +2319,11 @@ def configure_render(res_str, samples, fast_preview, out_dir):
 
 
 def create_cameras():
-    # Exact angles inspired by Photo 02 (DJI aerial) & Photo 01 (Longzi Lake reflection) + hero campus views
+    # Exact angles inspired by Photo 02 (DJI aerial), Photo 01 (Longzi Lake reflection) + v4 East/Park QA views
     presets = {
         "aerial_hero_dji":       ((-295, -405, 118), (65, 95, 16), 28),
+        "east_dorms_canteens":   ((275, -210, 108), (455, 90, 10), 26),
+        "central_park_walkways": ((-135, -205, 58), (-35, 18, 6), 24),
         "longzi_golden":         ((-810, -378, 13.5), (-365, -365, 19.0), 36),
         "library_mirror_blue":   ((74, 96, 8.0), (74, 263, 25.0), 26),
         "fanta_rainy_night":     ((108, -138, 3.8), (172, -26, 15.0), 26),
@@ -1793,6 +2350,7 @@ def create_cameras():
 
 SHOWCASE_SPECS = [
     ("aerial_hero_dji", 15.25, "clear", -1, -1, -1),
+    ("east_dorms_canteens", 15.25, "clear", -1, -1, -1),
     ("longzi_golden", 17.65, "clear", -1, -1, -1),
     ("library_mirror_blue", 18.75, "clear", -1, -1, -1),
     ("fanta_rainy_night", 20.50, "heavy_rain", 0.96, 0.92, 0.44),
@@ -1802,7 +2360,7 @@ SHOWCASE_SPECS = [
 
 def export_blend_and_glb(args, out_dir):
     if args.export_blend or args.export_assets:
-        blend_path = os.path.join(out_dir, "henau_longzihu_v3.blend")
+        blend_path = os.path.join(out_dir, "henau_longzihu_v4.blend")
         try:
             bpy.ops.file.pack_all()
         except Exception as e:
@@ -1811,7 +2369,7 @@ def export_blend_and_glb(args, out_dir):
         print(f"[Export] Saved {blend_path} ({os.path.getsize(blend_path)/1024/1024:.2f} MB)")
 
     if args.export_glb or args.export_assets:
-        glb_path = os.path.join(out_dir, "henau_longzihu_v3.glb")
+        glb_path = os.path.join(out_dir, "henau_longzihu_v4.glb")
         try:
             bpy.ops.export_scene.gltf(
                 filepath=glb_path,
@@ -1867,13 +2425,15 @@ def main():
     col_fol = get_collection("Foliage")
     col_lgt = get_collection("Lighting")
 
-    print("[Build] Terrain, waters, plazas, roads, sports courts ...")
+    print("[Build] Terrain, waters, 4-tier roads, footways, hedges, stadium oval & courts ...")
     build_terrain_and_water(data, mats, sat_meta, th, col_env)
     print("[Build] High-detail Beaux-Arts hero landmarks & cable-stayed bridge ...")
     build_hero_landmarks(data, mats, col_bld)
+    print("[Build] East Dorms (9 open U/E courtyards), Canteen 1 & 2, Bathhouse & Logistics ...")
+    build_east_district(data, mats, col_bld, th)
     print("[Build] Context buildings, 18F towers & NW academic blocks ...")
     build_context_buildings(data, mats, col_bld, th)
-    print("[Build] Multi-cluster instanced trees & classical lamps ...")
+    print("[Build] Organic 18-21 cluster instanced trees & classical lamps ...")
     lights = build_foliage_and_lamps(data, mats, th, col_fol, col_lgt)
     cams = create_cameras()
 
@@ -1920,13 +2480,13 @@ def main():
                 rendered.append(os.path.basename(out_png))
 
     manifest = {
-        "schema": "v3",
+        "schema": "v4",
         "campus": data["meta"]["name"],
         "resolution": args.resolution,
         "samples": 16 if args.fast_preview else args.samples,
         "sat_zoom": sat_meta.get("zoom"),
         "rendered": rendered,
-        "assets": [f for f in ("henau_longzihu_v3.blend", "henau_longzihu_v3.glb") if os.path.exists(os.path.join(args.out_dir, f))],
+        "assets": [f for f in ("henau_longzihu_v4.blend", "henau_longzihu_v4.glb") if os.path.exists(os.path.join(args.out_dir, f))],
     }
     with open(os.path.join(args.out_dir, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=2)
