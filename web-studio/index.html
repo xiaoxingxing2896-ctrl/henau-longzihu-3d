@@ -368,11 +368,23 @@ const state = {
 };
 
 const wrap = document.getElementById('canvas-wrap');
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
-const gl = renderer.getContext();
-const dbg = gl ? gl.getExtension('WEBGL_debug_renderer_info') : null;
-const gpuRenderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
-const isSoftwareGPU = /SwiftShader|llvmpipe|Software|Microsoft Basic/i.test(gpuRenderer);
+const isSoftwareGPU = (() => {
+  try {
+    const probe = document.createElement('canvas');
+    probe.width = probe.height = 1;
+    const pgl = probe.getContext('webgl2') || probe.getContext('webgl');
+    if (!pgl) return true;
+    const dbg = pgl.getExtension('WEBGL_debug_renderer_info');
+    const rUnmasked = dbg ? String(pgl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
+    const rStd = String(pgl.getParameter(pgl.RENDERER) || '');
+    const extLose = pgl.getExtension('WEBGL_lose_context');
+    if (extLose) extLose.loseContext();
+    return /SwiftShader|Subzero|llvmpipe|lavapipe|Software|Microsoft Basic/i.test(`${rUnmasked} ${rStd}`);
+  } catch {
+    return false;
+  }
+})();
+const renderer = new THREE.WebGLRenderer({ antialias: !isSoftwareGPU, powerPreference: 'high-performance', preserveDrawingBuffer: true });
 renderer.setPixelRatio(isSoftwareGPU ? 1 : Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
@@ -381,8 +393,9 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 let reflDirty = true;
 let lastCamSig = '';
 let lastActiveTime = performance.now();
-let lastIdleRender = -10;
-const markActive = () => { lastActiveTime = performance.now(); };
+let swFramesAfterActive = 0;
+let baseHintHtml = '';
+const markActive = () => { lastActiveTime = performance.now(); swFramesAfterActive = 0; };
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.92;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1156,8 +1169,26 @@ async function startLoad() {
       const hasV6 = names.has('henau_longzihu_v6.glb');
       const hasV5 = names.has('henau_longzihu_v5.glb');
       const hasV4 = names.has('henau_longzihu_v4.glb');
+      let manifestMeta = null;
+      if (names.has('manifest.json')) {
+        try {
+          const mResp = await fetch('/colab-outputs/manifest.json', { cache: 'no-cache' });
+          if (mResp.ok) manifestMeta = await mResp.json();
+        } catch {}
+      }
+      const resolution = (manifestMeta && manifestMeta.resolution) ? String(manifestMeta.resolution) : '3840x2160';
+      const samples = (manifestMeta && manifestMeta.samples != null) ? manifestMeta.samples : 256;
+      const pbrSize = (manifestMeta && manifestMeta.pbr_size != null) ? manifestMeta.pbr_size : 2048;
+      const is4K = (resolution === '3840x2160' || Number(samples) >= 128);
+      const resDisp = resolution.replace('x', '×');
+      const sppDisp = `${samples} spp`;
+      const sppTag = is4K ? `4K ${samples}spp` : `${resDisp} ${samples}spp`;
+      const pbrDisp = Number(pbrSize) >= 2048 ? '2K PBR' : '1K PBR';
+      const engineDisp = is4K ? `Colab A100 · ${verTag} 4K Cycles OptiX 光追成片` : `Cycles · ${verTag} 实景全三维光追成片`;
+
       if (hasV6 || hasV5 || hasV4) {
         verTag = hasV6 ? 'v6' : (hasV5 ? 'v5' : 'v4');
+        const engineDispVer = is4K ? `Colab A100 · ${verTag} 4K Cycles OptiX 光追成片` : `Cycles · ${verTag} 实景全三维光追成片`;
         const glbName = hasV6 ? 'henau_longzihu_v6.glb' : (hasV5 ? 'henau_longzihu_v5.glb' : 'henau_longzihu_v4.glb');
         const blendName = hasV6 ? 'henau_longzihu_v6_a100.blend' : (hasV5 ? 'henau_longzihu_v5_a100.blend' : 'henau_longzihu_v4.blend');
         glbUrl = `/colab-outputs/${glbName}`;
@@ -1168,20 +1199,20 @@ async function startLoad() {
           v6: {
             title: '河南农业大学龙子湖校区 · v6 全三维 影视级 3D 全景工坊',
             brandH1: '河南农业大学 · 龙子湖校区 v6 全三维',
-            brandP: '实景 DEM 高程 · 全三维地面/河道/高架建模 · 2K PBR · A100 光追',
+            brandP: `实景 DEM 高程 · 全三维地面/河道/高架建模 · ${pbrDisp} · ${is4K ? 'A100 光追' : 'Cycles 光追'}`,
             ldTitle: '河南农业大学 · 龙子湖校区 3D v6 全三维',
-            ldSub: `正在加载 Colab A100 v6 全三维模型${glbMb ? ` (${glbMb} MB Draco GLB)` : ''} · 实景 DEM 高程 · 2K PBR…`,
-            galTitle: 'Colab A100 · v6 4K Cycles OptiX 光追成片 (3840×2160 · 256 spp)',
-            galSub: '基于实景 DEM 高程、全三维地面/河道/高架建模、2K PBR 材质与 Blender 4.2.3 LTS A100 OptiX 渲染 · Cloudflare R2 边缘直出',
+            ldSub: `正在加载 v6 全三维模型${glbMb ? ` (${glbMb} MB Draco GLB)` : ''} · 实景 DEM 高程 · ${pbrDisp}…`,
+            galTitle: `${engineDispVer} (${resDisp} · ${sppDisp})`,
+            galSub: `基于实景 DEM 高程、全三维地面/河道/高架建模、${pbrDisp} 材质与 Blender 4.2.3 LTS ${is4K ? 'A100 OptiX' : 'Cycles OIDN'} 渲染 · Cloudflare R2 边缘直出`,
           },
           v5: {
             title: '河南农业大学龙子湖校区 · v5 A100 影视级 3D 全景工坊',
             brandH1: '河南农业大学 · 龙子湖校区 v5 A100',
-            brandP: '2K PBR · 植物学叶簇 · 三拱南大门/南苑餐厅 · A100 OptiX',
+            brandP: `${pbrDisp} · 植物学叶簇 · 三拱南大门/南苑餐厅 · ${is4K ? 'A100 OptiX' : 'Cycles'}`,
             ldTitle: '河南农业大学 · 龙子湖校区 3D v5 A100',
-            ldSub: `正在加载 Colab A100 v5 高精度模型${glbMb ? ` (${glbMb} MB Draco GLB + 2K PBR + Z18 卫片)` : ''}…`,
-            galTitle: 'Colab A100 · v5 4K Cycles OptiX 光追成片 (3840×2160 · 256 spp)',
-            galSub: '基于 2K PBR 材质、Esri Z18 正射底图与 Blender 4.2.3 LTS A100 OptiX 渲染 · Cloudflare R2 边缘直出',
+            ldSub: `正在加载 Colab A100 v5 高精度模型${glbMb ? ` (${glbMb} MB Draco GLB + ${pbrDisp} + Z18 卫片)` : ''}…`,
+            galTitle: `${engineDispVer} (${resDisp} · ${sppDisp})`,
+            galSub: `基于 ${pbrDisp} 材质、Esri Z18 正射底图与 Blender 4.2.3 LTS ${is4K ? 'A100 OptiX' : 'Cycles OIDN'} 渲染 · Cloudflare R2 边缘直出`,
           },
           v4: {
             title: '河南农业大学龙子湖校区 · v4 影视级 3D 全景工坊',
@@ -1206,8 +1237,11 @@ async function startLoad() {
         if (galTitle) galTitle.textContent = m.galTitle;
         const galSub = document.getElementById('gal-sub');
         if (galSub) galSub.textContent = m.galSub;
+        const lbDl = document.getElementById('lb-dl');
+        if (lbDl) lbDl.textContent = is4K ? '下载 4K 无损 PNG' : `下载无损 PNG (${resDisp})`;
         const hintEl = document.querySelector('#panel .hint');
-        if (hintEl) hintEl.innerHTML = `拖拽旋转 · 滚轮/双指缩放 · 右键平移<br/>模型：${glbName}${sizeLabel}`;
+        baseHintHtml = `拖拽旋转 · 滚轮/双指缩放 · 右键平移<br/>模型：${glbName}${sizeLabel}`;
+        if (hintEl) hintEl.innerHTML = baseHintHtml;
         const galLinks = document.querySelector('#gallery .gal-links');
         if (galLinks) {
           const glbA = galLinks.querySelector('a.primary');
@@ -1230,7 +1264,7 @@ async function startLoad() {
         }
       }
       window.__henau_ver = verTag;
-      if (typeof window.__henau_rebuildGallery === 'function') window.__henau_rebuildGallery(names);
+      if (typeof window.__henau_rebuildGallery === 'function') window.__henau_rebuildGallery(names, { sppTag, is4K });
     }
   } catch (e) {
     // Fallback cleanly to DEFAULT_GLB_URL (v6)
@@ -1450,7 +1484,8 @@ function applyPreset(id, instant = false) {
   camera.fov = p.fov;
   camera.updateProjectionMatrix();
   reflDirty = true;
-  if (instant) {
+  if (instant || isSoftwareGPU) {
+    camAnim = null;
     camera.position.set(...p.eye);
     controls.target.set(...p.tgt);
     controls.update();
@@ -1507,24 +1542,29 @@ PRESETS.forEach((p, idx) => {
     else if (p.id === 'library_mirror_blue') { setTime(18.75); setWeather('clear'); }
     else if (p.id === 'fanta_rainy_night') { setTime(20.5); setWeather('heavy_rain'); }
     else if (p.id === 'admin_twilight') { setTime(18.35); setWeather('light_rain'); }
+    else { setTime(15.25); setWeather('clear'); }
   };
   presetBar.appendChild(b);
 });
 
-// Build 4K Gallery Grid (shows all 8 v6/v5 renders; hides v4-only admin_twilight when v6 or v5 renders exist)
+// Build Cycles Gallery Grid (shows all 8 v6/v5 renders; hides v4-only admin_twilight when v6 or v5 renders exist)
 const galGrid = document.getElementById('gal-grid');
 const lb = document.getElementById('lightbox');
-window.__henau_rebuildGallery = (availableNames) => {
+window.__henau_rebuildGallery = (availableNames, manifestMeta) => {
   const activeVer = window.__henau_ver || 'v6';
   const hasV5Renders = Boolean(availableNames && availableNames.has('south_gate_rainy_rainy_day_1430.png'));
   const hideV4Only = hasV5Renders || activeVer === 'v6';
+  const sppTag = (manifestMeta && manifestMeta.sppTag) ? manifestMeta.sppTag : '4K 256spp';
+  const is4K = manifestMeta ? Boolean(manifestMeta.is4K) : true;
   galGrid.innerHTML = '';
   GALLERY_ITEMS.forEach((it) => {
     if (it.v5Only && availableNames && !availableNames.has(it.file)) return;
     if (it.v4Only && hideV4Only) return;
     const meta = it.v4Only
       ? it.meta
-      : (activeVer === 'v4' ? it.meta.replace(' · 4K 256spp · v6 A100', ' · v4') : it.meta.replace('v6 A100', `${activeVer} A100`));
+      : (activeVer === 'v4'
+          ? it.meta.replace(' · 4K 256spp · v6 A100', ' · v4')
+          : it.meta.replace('4K 256spp · v6 A100', `${sppTag} · ${activeVer}${is4K ? ' A100' : ''}`));
     const url = `/colab-outputs/${it.file}`;
     const card = document.createElement('div');
     card.className = 'gal-card';
@@ -1538,7 +1578,7 @@ window.__henau_rebuildGallery = (availableNames) => {
     galGrid.appendChild(card);
   });
 };
-window.__henau_rebuildGallery(null);
+window.__henau_rebuildGallery(null, null);
 
 // Wire controls
 document.getElementById('btn-toggle-panel').onclick = () => document.getElementById('panel').classList.toggle('collapsed');
@@ -1651,9 +1691,11 @@ window.__henau = {
 // Render loop
 const clock = new THREE.Clock();
 let fpsFrames = 0, fpsTime = 0;
+let hintStatsShown = false;
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(0.05, clock.getDelta());
+  const rawDt = clock.getDelta();
+  const dt = Math.min(0.05, rawDt);
   const elapsed = clock.elapsedTime;
 
   if (camAnim) {
@@ -1669,10 +1711,13 @@ function animate() {
   }
   controls.update();
 
+  const galOpen = document.getElementById('gallery').classList.contains('open');
   const camSig = `${camera.position.x.toFixed(2)},${camera.position.y.toFixed(2)},${camera.position.z.toFixed(2)},${controls.target.x.toFixed(2)},${controls.target.y.toFixed(2)},${controls.target.z.toFixed(2)},${camera.fov.toFixed(1)}`;
-  if (isSoftwareGPU && state.ready && !camAnim && !state.touring && !state.recording && state.rain < 0.02 && !reflDirty && camSig === lastCamSig && (performance.now() - lastActiveTime > 1800)) {
-    if (elapsed - lastIdleRender < 0.5) return;
-    lastIdleRender = elapsed;
+  if (isSoftwareGPU && state.ready && !galOpen && !camAnim && !state.touring && !state.recording && !reflDirty && camSig === lastCamSig && swFramesAfterActive >= (state.rain > 0.02 ? 3 : 2) && (performance.now() - lastActiveTime > 600)) {
+    document.getElementById('val-fps').textContent = 'IDLE (SW)';
+    fpsFrames = 0;
+    fpsTime = 0;
+    return;
   }
 
   // Animate water, puddles & precipitation
@@ -1695,7 +1740,6 @@ function animate() {
     pGeo.attributes.position.needsUpdate = true;
   }
 
-  const galOpen = document.getElementById('gallery').classList.contains('open');
   if (!galOpen) {
     if (state.ready) {
       if (reflDirty || camSig !== lastCamSig) {
@@ -1704,11 +1748,26 @@ function animate() {
         lastCamSig = camSig;
       }
     }
-    composer.render();
+    if (isSoftwareGPU) {
+      renderer.render(scene, camera);
+    } else {
+      composer.render();
+    }
+    if (state.ready) {
+      swFramesAfterActive++;
+      if (!hintStatsShown || swFramesAfterActive === 2) {
+        const hintEl = document.querySelector('#panel .hint');
+        if (hintEl) {
+          const fallbackBase = baseHintHtml || hintEl.innerHTML.split('<br/>渲染：')[0];
+          hintEl.innerHTML = `${fallbackBase}<br/>渲染：${renderer.info.render.triangles.toLocaleString()} 三角面 · ${isSoftwareGPU ? 'SW-WebGL' : 'HW-GPU'}`;
+          hintStatsShown = true;
+        }
+      }
+    }
   }
 
   fpsFrames++;
-  fpsTime += dt;
+  fpsTime += rawDt;
   if (fpsTime >= 0.7) {
     document.getElementById('val-fps').textContent = `${Math.round(fpsFrames / fpsTime)} FPS`;
     fpsFrames = 0;
