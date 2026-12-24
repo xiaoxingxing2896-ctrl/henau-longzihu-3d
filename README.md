@@ -1,34 +1,33 @@
-# 河南农业大学（龙子湖校区）3D 影视级全景工程 · v5 A100 电影版
+# 河南农业大学（龙子湖校区）3D 影视级全景工程 · v6 实景高程全三维版
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/xiaoxingxing2896-ctrl/henau-longzihu-3d/blob/main/blender-colab/HENAU_Longzihu_Colab_Cinema_Studio.ipynb)
 
-在线交互与 4K 成片画廊：<https://school.wstarx.com>（目前线上默认托管经验证的 **v4** 实景版；一旦 Colab A100 将 `henau_longzihu_v5.glb` 与 8 张 4K 成片回传至 R2，站点将自动切换至 **v5 A100 电影版**）。
+在线交互与光追成片画廊：<https://school.wstarx.com>（自动发现并加载 Cloudflare R2 最新的 `henau_longzihu_v6.glb` 与 8 张 Blender Cycles 实景渲染成片）。
 
-> **说明**：`map.henau.edu.cn` 在远程云端构建环境中无法直连（HTTPS 隧道失败 / HTTP 空页面），v5 目前汇集了用户提供的 **7 张实景/沙盘/雨天质感照片** + **Esri World Imagery Z18（~0.49 m/px，4096×3584）真实卫星正射底图** + **OpenStreetMap 全量校准矢量** 重建；如后续补充 3DGS 文件或截图，可继续迭代校准。
+> **说明**：`map.henau.edu.cn` 在远程云端环境中无法直连，当前 v6 汇集 **AWS Terrarium Z15 + Open-Meteo 校准高程 DEM**、**2.43×2.10 km Overpass 扩展河道/高架/建筑矢量** 与 **7 张实景/沙盘/雨天参考照片** 重建；Esri 卫星影像仅在数据构建阶段用于树木冠层分析，**不再作为贴图铺在任何 3D 地面上**。
 
-## v5 A100 电影版核心升级（相对 v4）
+## v6 实景高程全三维核心升级（相对 v5）
 
-| 模块 | v5 实景与材质校准 |
+| 模块 | v6 建模与材质升级 |
 | --- | --- |
-| **南大门三拱凯旋门**（`photo-6` / `photo-7`） | 彻底去除黑屋顶，重建 **3 孔真半圆罗马拱券 + 平滑拱线**、双排凹槽古典柱、横向分格线脚与平顶阶梯女儿墙；配白色入口围栏、南门北侧标志性**椭圆中央绿岛**与无缝连续的雨天湿花岗岩镜面广场倒影。 |
-| **镜湖驳岸与主楼拱窗**（`photo-1` / `photo-2` / `photo-3`） | 镜湖与蓝水渠沿岸新建**连续石雕宝瓶栏杆**（倒角无缝转角墩）与**带水位线竖向青苔雨痕的驳岸墙**；主教学/行政楼群升级上层拱窗与双柱巨拱门廊、平滑肋状**暗古铜灰穹顶**（`HENAU_DomeShell`）与深灰菱形石板瓦。 |
-| **南苑餐厅英雄细节**（`photo-4`） | L 型淡暖石材翼楼 + 带深青铜幕墙竖挺的二三层玻璃窗（雨天低发光、保留天空倒影）+ 高耸暗金属竖向格栅 **`南苑餐厅` 金字发光招牌塔** + 悬挑玻璃混凝土采光廊架与通透室外台阶 + 一层亮灯商铺门头（倒映于湿花岗岩广场）。 |
-| **东区宿舍与西区高层**（`photo-5` / `photo-7`） | 东区 9 座 U/E 型宿舍园上层切换为**淡米黄砂岩 PBR**（`dorm_sandstone_*`）；西区 18 层高层增加奶油色竖向壁柱与退台屋顶冠；繁塔楼新增南向门廊及无遮挡**翠绿草坪**。 |
-| **2K PBR 材质库与植物学叶簇** | 纯 Pillow 生成 `2K` 无缝 PBR 贴图（灰米白干挂石材、菱形石板瓦、竖向雨渍驳岸墙、火烧面花岗岩地砖、沥青、淡砂岩）与汉字招牌（Colab 自动安装 `fonts-noto-cjk`）；**3,600 株 5 物种 Alpha-Cutout 交叉弯曲枝叶卡片树木**（法桐 / 垂柳 / 雪松 / 异色法桐 / 红橙秋景灌木）。 |
-| **A100 OptiX 管线 & GLB 保护** | 针对 **A100（40 GB VRAM / 80 GB RAM）**：`transparent_max_bounces=24` + **`OptiX RGB_ALBEDO_NORMAL` 降噪** + **8 张 `3840×2160 @ 256 spp`**（新增 `south_gate_rainy`、`mirror_lake_rainy`、`nanyuan_canteen_rainy`）。保存全量 2K `.blend` 后自动精简导出 `< 14 MB` WebGL2 Draco `.glb`。 |
+| **100% 实景三维地面（零卫星贴图）** | 彻底移除 `HENAU_Terrain_Sat` 卫星墙纸；`HENAU_Terrain_3D` 由 `96×88` 实测平滑 DEM 网格与工程整平算法驱动，按分区直接赋予 `turf_grass_*`、`forest_mulch_*`、`HENAU_RiparianBank`、`HENAU_UrbanPaving` 实体 PBR 材质。 |
+| **水系、护岸与跨河高架** | 扩展 `2.43×2.10 km` Overpass 矢量，新增 `贾鲁支河/魏河`、`东侧水塘`、连续石砌护岸（`Shoreline_Revetments`）、河堤土坡与 `东四环 / 京港澳高速 / 明理路 / 河道跨桥` 15 段高架箱梁桥面、护栏与双柱桥墩（`Viaducts_And_Bridges`）。 |
+| **场地微地形与铺装构造** | 新增 80 座楼宇散水台基（`buildingAprons`）、西区 18 层高层组团庭院与西北教研广场、23 段绿化中分带与树池石框、6 处中心公园/南湖微地形草坡与石凳休憩圆台、24 个道路交叉口与 22 组斑马线、全量恢复 9 处停车场与南大门白柱铁艺围栏。 |
+| **文化山登山系统与山顶观景亭** | `文化山` 抬升至 `18.2 m`，新增 2 条石砌挡土墙弧段、2 条登山石阶步道与山顶圆形石材观景平台 + 八角古典观景亭（`Cultural_Hill_Terraces_And_Summit`）。 |
+| **无缝地面与建筑 PBR 库** | 纯 Pillow 程序生成 35 张无缝贴图（含新增 `turf_grass_*`、`paver_brick_*`、`forest_mulch_*`），直连 Principled BSDF 自动内嵌至 Draco `henau_longzihu_v6.glb`；Colab 端自动安装 `fonts-noto-cjk` 保证金色竖排「南苑餐厅」招牌清晰。 |
+| **Colab A100 OptiX + GPU OIDN 防黑图** | 避开 Colab NVIDIA 驱动 `580.82` 下 `denoiser="OPTIX"` 置黑通道 Bug，默认采用 **`OPTIX` 硬件光追 + `GPU OpenImageDenoise`**，内置 5 档 1 秒首帧亮度自检、逐帧亮度断言及上传前 Pillow 非黑图拦截。 |
 
 ## 目录结构
 
-- `data/build_campus_data.py` → `data/campus_data.json`（v5：3,600 株卫星冠层树木、椭圆绿岛、繁塔南草坪、镜湖驳岸栏杆折线、繁塔南门廊）
-- `blender-colab/generate_pbr_textures.py`（纯 Pillow 无 `numpy` 依赖的 2K PBR、512px RGBA 叶簇图集与 `南苑餐厅` / 商铺招牌生成器）
-- `blender-colab/fetch_satellite.py`（多线程拉取 Esri Z18/Z17 正射卫星底图与本地米制元数据）
-- `blender-colab/build_henau_blender.py`（Blender 4.2/4.3 Cycles OptiX 建模、8 机位 `--showcase`、`--a100_optix`、`.blend` 与 WebGL2 `.glb` 导出）
-- `blender-colab/generate_notebook.py` → `blender-colab/HENAU_Longzihu_Colab_Cinema_Studio.ipynb`（Colab A100 一键运行并回传 Cloudflare R2）
-- `web-studio/` & `docs/`（Three.js 实时全景工坊，保留 GLB 内嵌 PBR/镂空叶簇贴图，新增 `rainy_day` 天气与 3 个雨景机位，自动识别 R2 最新 `v5 / v4`）
+- `data/fetch_elevation_and_osm.py` → `data/elevation_dem.json`、`data/raw/overpass_v6_wide.json`
+- `data/build_campus_data.py` → `data/campus_data.json`（`schema: "v6"`）& `web-studio/campus_compact.json`
+- `blender-colab/generate_pbr_textures.py`（纯 Pillow 生成 35 张 PBR / 镂空叶簇 / 招牌贴图）
+- `blender-colab/build_henau_blender.py`（Blender 4.2.3 LTS 全三维建模、Cycles 8 机位渲染、GLB/Blend 导出）
+- `blender-colab/HENAU_Longzihu_Colab_Cinema_Studio.ipynb`（Google Colab A100 4K 256 spp 一键工作站）
+- `web-studio/` & `docs/`（Three.js 实时全景工坊，支持 v6 自动发现、新地面 PBR 材质水合、软渲染智能降帧）
 
-## Colab A100 一键运行与回传
+## Colab A100 一键升级 4K 256 spp 成片
 
-1. 点击顶部 **Open in Colab** 徽章打开笔记本，选择 `代码执行程序 → 更改运行时类型 → A100 GPU（高 RAM）`。
-2. 依次运行第 **1–4** 格：拉取 v5 工程并安装 Blender 4.2.3 LTS + `fonts-noto-cjk` → 拼接 Z18 卫星图、重算 3,600 株树木并生成 2K PBR 材质 → 以 **`OptiX 256 spp`** 渲染 **8 张 4K 招牌成片**并导出 `henau_longzihu_v5_a100.blend` / `henau_longzihu_v5.glb`。
-3. 在第 **5** 格填入回传口令 `UPLOAD_TOKEN`（或 Colab Secret `HENAU_UPLOAD_TOKEN`），自动上传至 Cloudflare R2（可选第 6 格备份至 Google Drive `HENAU_Longzihu_3D_v5_A100`）。
-4. 完成后回到对话回复“**跑完了**”，智能体将拉取核验全部 8 张 4K 成片，`school.wstarx.com` 亦会自动切换至 v5。
+1. 点击上方 **Open In Colab**，选择运行时 **A100 GPU（高 RAM）**。
+2. 依次运行第 **1–4** 格：自动安装 Blender 4.2.3 LTS + `fonts-noto-cjk`，准备高程与 `2K` PBR 材质，以 `OptiX + GPU OIDN 256 spp` 渲染 8 张 `3840×2160` 成片并导出 `henau_longzihu_v6_a100.blend` / `henau_longzihu_v6.glb`。
+3. 在第 **5** 格填入 `UPLOAD_TOKEN`（或 Colab Secret `HENAU_UPLOAD_TOKEN`），自动通过亮度校验并回传至 Cloudflare R2。

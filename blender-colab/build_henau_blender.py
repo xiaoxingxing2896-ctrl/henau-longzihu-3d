@@ -80,6 +80,11 @@ MAT_KEYS = [
     "nanyuan_sign",     # 24
     "retail_strip",     # 25
     "meadow",           # 26
+    "forest_floor",     # 27
+    "riparian_bank",    # 28
+    "urban_paving",     # 29
+    "building_apron",   # 30
+    "viaduct_concrete", # 31
 ]
 M_STONE = 0
 M_TRIM = 1
@@ -108,18 +113,23 @@ M_SAND = 23
 M_NANYUAN_SIGN = 24
 M_RETAIL = 25
 M_MEADOW = 26
+M_FOREST = 27
+M_BANK = 28
+M_URBAN = 29
+M_APRON = 30
+M_VIADUCT = 31
 
 
 def parse_args():
     argv = sys.argv
     argv = argv[argv.index("--") + 1 :] if "--" in argv else []
-    p = argparse.ArgumentParser(description="HENAU Longzihu v5 A100 Blender 4.2 Cycles Builder")
+    p = argparse.ArgumentParser(description="HENAU Longzihu v6 Solid-Ground DEM Blender 4.2 Cycles Builder")
     p.add_argument("--data", default="../data/campus_data.json")
-    p.add_argument("--sat_image", default="")
-    p.add_argument("--sat_meta", default="")
-    p.add_argument("--pbr_dir", default="/tmp/henau_pbr")
+    p.add_argument("--sat_image", default="", help="Unused on v6 ground mesh (kept for CLI backwards compatibility)")
+    p.add_argument("--sat_meta", default="", help="Optional metadata override; v6 derives bounds from elevationGrid")
+    p.add_argument("--pbr_dir", default="/tmp/henau_pbr_v6")
     p.add_argument("--pbr_size", type=int, default=2048)
-    p.add_argument("--a100_optix", action="store_true", help="Enable OptiX RGB_ALBEDO_NORMAL denoiser + transparent_bounces=24")
+    p.add_argument("--a100_optix", action="store_true", help="Enable OptiX raytracing + GPU OIDN + transparent_bounces=24")
     p.add_argument("--out_dir", default="./outputs")
     p.add_argument("--time", type=float, default=15.25)
     p.add_argument("--weather", default="clear", choices=list(WEATHER_DEFAULTS.keys()))
@@ -132,7 +142,8 @@ def parse_args():
         "longzi_golden", "library_mirror_blue", "fanta_rainy_night",
         "admin_twilight", "cable_bridge_panorama", "south_gate", "exp1_courtyard", "all"
     ])
-    p.add_argument("--showcase", action="store_true", help="Build ONCE and render 8 signature v5 shots")
+    p.add_argument("--showcase", action="store_true", help="Build ONCE and render 8 signature v6 shots")
+    p.add_argument("--skip_existing", action="store_true", help="Resume showcase by skipping already-rendered PNGs")
     p.add_argument("--resolution", default="1920x1080")
     p.add_argument("--samples", type=int, default=96)
     p.add_argument("--fast_preview", action="store_true", help="Fast CPU QA settings (16 spp, capped bounces, 1K PBR)")
@@ -146,12 +157,18 @@ def parse_args():
 
 
 def ensure_pbr_textures(pbr_dir, pbr_size):
-    sentinel = os.path.join(pbr_dir, "ashlar_limestone_albedo.png")
-    if os.path.exists(sentinel) and os.path.exists(os.path.join(pbr_dir, "canteen_nanyuan_sign.png")):
+    required = (
+        "ashlar_limestone_albedo.png",
+        "canteen_nanyuan_sign.png",
+        "turf_grass_albedo.png",
+        "paver_brick_albedo.png",
+        "forest_mulch_albedo.png",
+    )
+    if all(os.path.exists(os.path.join(pbr_dir, r)) for r in required):
         return
     gen_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "generate_pbr_textures.py")
     if os.path.exists(gen_script):
-        print(f"[PBR] Missing textures in {pbr_dir}; generating {pbr_size}px maps ...")
+        print(f"[PBR] Missing v6 textures in {pbr_dir}; generating {pbr_size}px maps ...")
         os.makedirs(pbr_dir, exist_ok=True)
         subprocess.run([sys.executable, gen_script, "--out_dir", pbr_dir, "--size", str(pbr_size)], check=True)
     else:
@@ -238,13 +255,19 @@ def point_seg_dist2(px, py, ax, ay, bx, by):
 
 
 class TerrainHeight:
-    """Shared deterministic height query for Cultural Hill & recessed lake basins."""
+    """v6 deterministic elevation query: real AWS/Open-Meteo DEM + engineered bare-earth grading + Cultural Hill + parkMounds + levees."""
 
     def __init__(self, data):
         ch = data.get("culturalHill", {})
         self.ridge = ch.get("ridge", [])
         self.flat_rects = ch.get("flatten_rects", [])
+        self.summit = ch.get("summitPlatform")
+        self.peak_h = float(ch.get("peak_height", 18.2))
+        self.dem = data.get("elevationGrid")
+        self.mounds = data.get("groundParcels", {}).get("parkMounds", [])
+        self.campus_poly = data.get("campusBoundary", [])
         self.waters = []
+        self.river_poly = None
         for wt in data.get("waters", []):
             poly = wt["poly"]
             xs = [p[0] for p in poly]
@@ -254,25 +277,50 @@ class TerrainHeight:
                 ixs = [p[0] for p in isl]
                 iys = [p[1] for p in isl]
                 isls.append((min(ixs), max(ixs), min(iys), max(iys), isl))
-            self.waters.append((wt["id"], min(xs), max(xs), min(ys), max(ys), poly, isls))
+            self.waters.append((wt["id"], wt.get("tint", "lake"), min(xs), max(xs), min(ys), max(ys), poly, isls))
+            if wt["id"] == "jialu_branch_river":
+                self.river_poly = poly
         self.lib_t = data["heroLandmarks"]["library_palace"]["terrace"]
+        self.flat_boxes = []
+        for pl in data.get("plazas", []):
+            self.flat_boxes.append(pl["rect"])
+        for pk in data.get("parkingLots", []):
+            self.flat_boxes.append(pk["rect"])
+        tr = data.get("sports", {}).get("track")
+        if tr:
+            self.flat_boxes.append([tr["cx"] - 72, tr["cy"] - 98, tr["cx"] + 62, tr["cy"] + 98])
+        for c in data.get("sports", {}).get("east_courts", []):
+            self.flat_boxes.append(c["rect"])
+
+    def dem_raw(self, x, y):
+        d = self.dem
+        if not d:
+            return 0.0
+        x0, x1, y0, y1 = d["xMin"], d["xMax"], d["yMin"], d["yMax"]
+        nx, ny = d["nx"], d["ny"]
+        grid = d["grid"]
+        fx = max(0.0, min(nx - 1.0001, (x - x0) / (x1 - x0) * (nx - 1)))
+        fy = max(0.0, min(ny - 1.0001, (y - y0) / (y1 - y0) * (ny - 1)))
+        ix, iy = int(fx), int(fy)
+        tx, ty = fx - ix, fy - iy
+        v00 = grid[iy][ix]
+        v10 = grid[iy][ix + 1]
+        v01 = grid[iy + 1][ix]
+        v11 = grid[iy + 1][ix + 1]
+        return (v00 * (1.0 - tx) + v10 * tx) * (1.0 - ty) + (v01 * (1.0 - tx) + v11 * tx) * ty
 
     def hill_z(self, x, y):
-        # Fast bounding cull around Cultural Hill
         if not (-225 <= x <= 265 and 175 <= y <= 465):
             return 0.0
-        # Keep Library + semicircular terrace flat
         for x0, y0, x1, y1 in self.flat_rects:
             if x0 <= x <= x1 and y0 <= y <= y1:
                 return 0.0
-        # Smooth feather near flatten box
         dx_f = max(0.0, 8.0 - x, x - 140.0)
         dy_f = max(0.0, 200.0 - y, y - 312.0)
         d_flat = math.hypot(dx_f, dy_f)
         flat_mul = min(1.0, d_flat / 14.0)
         flat_mul = flat_mul * flat_mul * (3.0 - 2.0 * flat_mul)
 
-        # Keep north perimeter ring road gently clear (smooth depression above Y=408)
         best = 0.0
         for i in range(len(self.ridge) - 1):
             ax, ay, ah, aw = self.ridge[i]
@@ -290,28 +338,112 @@ class TerrainHeight:
                 val = h * s
                 if val > best:
                     best = val
-        # Gentle organic undulation on the ridge
         if best > 0.2:
-            best += (math.sin(x * 0.07) * math.cos(y * 0.06) * 0.8 + math.sin((x + y) * 0.04) * 0.5) * (best / 17.5)
+            best += (math.sin(x * 0.07) * math.cos(y * 0.06) * 0.72 + math.sin((x + y) * 0.04) * 0.45) * (best / self.peak_h)
+        # Level summit pad smoothly for the octagonal viewing pavilion!
+        if self.summit:
+            scx, scy, sr = self.summit["cx"], self.summit["cy"], self.summit["r"]
+            ds = math.hypot(x - scx, y - scy)
+            if ds < sr + 6.0 and best > 8.0:
+                target = self.peak_h - 0.55
+                k = 1.0 if ds <= sr else max(0.0, 1.0 - (ds - sr) / 6.0)
+                k = k * k * (3.0 - 2.0 * k)
+                best = best * (1.0 - k) + target * k
         return max(0.0, best * flat_mul)
+
+    def mound_z(self, x, y):
+        if not self.mounds or not (-225 <= x <= 75 and -460 <= y <= 25):
+            return 0.0
+        mz = 0.0
+        for cx, cy, rx, ry, peak in self.mounds:
+            u = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2
+            if u < 1.0:
+                t = 1.0 - u
+                val = peak * (t * t)
+                if val > mz:
+                    mz = val
+        return mz
+
+    def levee_z(self, x, y):
+        if not self.river_poly or y < 345.0 or x < -375.0 or x > 745.0:
+            return 0.0
+        # Keep campus graded flat zone (track, Yinglin, NW academic) unobstructed
+        if -305.0 <= x <= 575.0 and y <= 638.0:
+            return 0.0
+        poly = self.river_poly
+        d_min = 999.0
+        n = len(poly)
+        for i in range(n):
+            ax, ay = poly[i]
+            bx, by = poly[(i + 1) % n]
+            d = math.sqrt(point_seg_dist2(x, y, ax, ay, bx, by))
+            if d < d_min:
+                d_min = d
+        if 1.0 <= d_min <= 22.0:
+            u = 1.0 - abs(d_min - 9.0) / 13.0
+            if u > 0.0:
+                return 0.95 * (u * u * (3.0 - 2.0 * u))
+        return 0.0
+
+    def outer_dem_z(self, x, y):
+        # Graded zero across core campus + Longzi east bank pad; feather gently over 65m to outer plain!
+        dx = max(0.0, -595.0 - x, x - 630.0)
+        dy = max(0.0, -490.0 - y, y - 650.0)
+        dist = math.hypot(dx, dy)
+        if dist <= 0.0:
+            return 0.0
+        w = min(1.0, dist / 65.0)
+        w = w * w * (3.0 - 2.0 * w)
+        raw = self.dem_raw(x, y) * 0.58
+        raw = max(-0.55, min(2.2, raw))
+        return raw * w
+
+    def near_water_dist(self, x, y, max_d=14.0):
+        best = max_d + 1.0
+        for wid, tint, x0, x1, y0, y1, poly, isls in self.waters:
+            if not (x0 - max_d <= x <= x1 + max_d and y0 - max_d <= y <= y1 + max_d):
+                continue
+            n = len(poly)
+            for i in range(n):
+                ax, ay = poly[i]
+                bx, by = poly[(i + 1) % n]
+                d = math.sqrt(point_seg_dist2(x, y, ax, ay, bx, by))
+                if d < best:
+                    best = d
+        return best
 
     def z(self, x, y, include_basins=True):
         hz = self.hill_z(x, y)
         if not include_basins:
+            return max(0.0, hz + self.mound_z(x, y) + self.outer_dem_z(x, y))
+        for wid, tint, x0, x1, y0, y1, poly, isls in self.waters:
+            if x0 <= x <= x1 and y0 <= y <= y1 and pip(x, y, poly):
+                for ix0, ix1, iy0, iy1, ipoly in isls:
+                    if ix0 <= x <= ix1 and iy0 <= y <= iy1 and pip(x, y, ipoly):
+                        return 1.25
+                if wid == "reflecting_canal":
+                    return -0.95
+                if wid == "jialu_branch_river":
+                    return -2.8
+                return -2.2
+        if hz > 0.05:
             return hz
-        # Check water basins & islands
-        for wid, x0, x1, y0, y1, poly, isls in self.waters:
-            if x0 <= x <= x1 and y0 <= y <= y1:
-                if pip(x, y, poly):
-                    for ix0, ix1, iy0, iy1, ipoly in isls:
-                        if ix0 <= x <= ix1 and iy0 <= y <= iy1 and pip(x, y, ipoly):
-                            return 1.25  # Wooded island mound above waterline
-                    return -2.2 if wid != "reflecting_canal" else -0.9
-        return hz
+        mz = self.mound_z(x, y)
+        if mz > 0.01:
+            return mz
+        # Feather outer DEM down to 0 near water shorelines so lakes never float/clip!
+        oz = self.outer_dem_z(x, y)
+        if oz != 0.0:
+            dw = self.near_water_dist(x, y, 24.0)
+            if dw < 24.0:
+                fk = max(0.0, (dw - 3.0) / 21.0)
+                oz *= fk * fk * (3.0 - 2.0 * fk)
+        return oz + self.levee_z(x, y)
 
     def surface_z(self, x, y):
         """Ground height for placing trees/lamps/props (never negative)."""
         return max(0.0, self.z(x, y, include_basins=True))
+
 
 
 # ---------------------------------------------------------------------------
@@ -1583,9 +1715,15 @@ def build_east_district(data, mats, col, th):
 # Terrain (sculpted + real satellite orthophoto UV), water, roads, sports
 # ---------------------------------------------------------------------------
 def build_terrain_and_water(data, mats, sat_meta, th, col):
-    x_min, x_max = sat_meta["x_min"], sat_meta["x_max"]
-    y_min, y_max = sat_meta["y_min"], sat_meta["y_max"]
-    nx, ny = 220, 192
+    # v6: 100% Solid 3D Multi-Material Terrain driven by real DEM + engineered grading (ZERO satellite wallpaper!)
+    dem = data.get("elevationGrid")
+    if dem:
+        x_min, x_max = float(dem["xMin"]), float(dem["xMax"])
+        y_min, y_max = float(dem["yMin"]), float(dem["yMax"])
+    else:
+        x_min, x_max, y_min, y_max = -1450.0, 980.0, -1050.0, 1050.0
+
+    nx, ny = 180, 156
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.new("UVMap")
     grid = []
@@ -1599,31 +1737,56 @@ def build_terrain_and_water(data, mats, sat_meta, th, col):
             z = th.z(x, y, include_basins=True)
             row.append(bm.verts.new((x, y, z)))
         grid.append(row)
+
+    terrain_mat_keys = ["meadow", "forest_floor", "riparian_bank", "urban_paving"]
+    c_poly = data.get("campusBoundary", [])
+    c_bx0, c_bx1 = min(p[0] for p in c_poly), max(p[0] for p in c_poly) if c_poly else (-590, 646)
+    c_by0, c_by1 = min(p[1] for p in c_poly), max(p[1] for p in c_poly) if c_poly else (-514, 755)
     for j in range(ny):
         for i in range(nx):
-            f = bm.faces.new((grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]))
+            v00, v10, v11, v01 = grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]
+            f = bm.faces.new((v00, v10, v11, v01))
             f.smooth = True
+            cx = 0.25 * (v00.co.x + v10.co.x + v11.co.x + v01.co.x)
+            cy = 0.25 * (v00.co.y + v10.co.y + v11.co.y + v01.co.y)
+            cz = 0.25 * (v00.co.z + v10.co.z + v11.co.z + v01.co.z)
+            z_span = max(v00.co.z, v10.co.z, v11.co.z, v01.co.z) - min(v00.co.z, v10.co.z, v11.co.z, v01.co.z)
+            in_cp = (c_bx0 <= cx <= c_bx1 and c_by0 <= cy <= c_by1) and pip(cx, cy, c_poly) if c_poly else False
+            if cz < -0.10 or (z_span > 0.35 and cz < 1.35 and th.near_water_dist(cx, cy, 18.0) < 18.0):
+                mi = 2  # riparian_bank
+                uv_s = 0.14
+            elif th.hill_z(cx, cy) > 0.65 or (-198 <= cx <= 46 and -180 <= cy <= 8):
+                mi = 1  # forest_floor
+                uv_s = 0.11
+            elif (not in_cp) and (cx > 635 or cy < -515 or cy > 650 or cx < -1055):
+                mi = 3  # urban_paving
+                uv_s = 0.08
+            else:
+                mi = 0  # meadow (turf_grass PBR)
+                uv_s = 0.14
+            f.material_index = mi
             for loop in f.loops:
                 co = loop.vert.co
-                loop[uv_layer].uv = ((co.x - x_min) / (x_max - x_min), (co.y - y_min) / (y_max - y_min))
+                loop[uv_layer].uv = (co.x * uv_s, co.y * uv_s)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    mesh = bpy.data.meshes.new("HENAU_Terrain_Sat")
+    mesh = bpy.data.meshes.new("HENAU_Terrain_3D")
     bm.to_mesh(mesh)
     bm.free()
-    mesh.materials.append(mats["terrain_sat"])
-    obj = bpy.data.objects.new("HENAU_Terrain_Sat", mesh)
+    for mk in terrain_mat_keys:
+        mesh.materials.append(mats[mk])
+    obj = bpy.data.objects.new("HENAU_Terrain_3D", mesh)
     link_obj(obj, col)
 
-    # Distant Zhengzhou horizon apron so aerial shots blend seamlessly into Mist
+    # Distant Zhengzhou horizon apron positioned below recessed outer DEM valleys
     bm_hz = bmesh.new()
-    bmesh.ops.create_circle(bm_hz, cap_ends=True, cap_tris=False, segments=48, radius=5500.0, matrix=Matrix.Translation((0.0, 120.0, -0.42)))
+    bmesh.ops.create_circle(bm_hz, cap_ends=True, cap_tris=False, segments=48, radius=6500.0, matrix=Matrix.Translation((-200.0, 60.0, -1.65)))
     hm = bpy.data.meshes.new("Horizon_Apron")
     bm_hz.to_mesh(hm)
     bm_hz.free()
     hm.materials.append(mats["horizon_ground"])
     link_obj(bpy.data.objects.new("Horizon_Apron", hm), col)
 
-    # Water bodies (smooth glossy horizontal planes sitting cleanly inside recessed basins!)
+    # Water bodies (smooth glossy horizontal planes at z = 0.0 inside recessed basins & Jialu branch river!)
     for wt in data["waters"]:
         bm = bmesh.new()
         vs = [bm.verts.new((p[0], p[1], 0.0)) for p in wt["poly"]]
@@ -1638,7 +1801,42 @@ def build_terrain_and_water(data, mats, sat_meta, th, col):
         wobj = bpy.data.objects.new(f"Water_{wt['id']}", wmesh)
         link_obj(wobj, col)
 
-    # Longzi Lake east timber boardwalk + slim railing posts (matching Photo 01!)
+    # Continuous 3D sloped stone shoreline revetments around lakes, river & wooded islands
+    mb_rev = MultiBM()
+    def add_revetment_ring(poly, z_bot=-0.55, z_top=0.30, w_out=1.55, outward=True):
+        n = len(poly)
+        if n < 3:
+            return
+        sgn = 1.0 if outward else -1.0
+        for i in range(n):
+            ax, ay = poly[i]
+            bx, by = poly[(i + 1) % n]
+            dx, dy = bx - ax, by - ay
+            L = math.hypot(dx, dy)
+            if L < 0.8:
+                continue
+            # Outward normal for CCW ring is (dy/L, -dx/L)
+            nx_v, ny_v = (dy / L) * sgn, (-dx / L) * sgn
+            if max(abs(ax), abs(bx)) > 1445 or max(abs(ay), abs(by)) > 1045:
+                continue
+            p_in_a = (ax - nx_v * 0.35, ay - ny_v * 0.35, z_bot)
+            p_in_b = (bx - nx_v * 0.35, by - ny_v * 0.35, z_bot)
+            p_cr_a = (ax + nx_v * 0.55, ay + ny_v * 0.55, z_top)
+            p_cr_b = (bx + nx_v * 0.55, by + ny_v * 0.55, z_top)
+            p_bk_a = (ax + nx_v * w_out, ay + ny_v * w_out, z_top + 0.04)
+            p_bk_b = (bx + nx_v * w_out, by + ny_v * w_out, z_top + 0.04)
+            u0, u1 = 0.0, L / 6.0
+            mb_rev.quad_uv(p_in_a, p_in_b, p_cr_b, p_cr_a, (u0, 0.0), (u1, 0.0), (u1, 1.0), (u0, 1.0), M_QUAY)
+            mb_rev.quad(p_cr_a, p_cr_b, p_bk_b, p_bk_a, M_CURB)
+
+    for wt in data["waters"]:
+        if wt["id"] in ("south_lake", "longzi_lake", "east_pond", "jialu_branch_river"):
+            add_revetment_ring(wt["poly"], z_bot=-0.65, z_top=0.32 if wt["id"] != "jialu_branch_river" else 0.72, w_out=1.65, outward=True)
+        for isl in wt.get("islands", []):
+            add_revetment_ring(isl, z_bot=-0.55, z_top=0.45, w_out=1.20, outward=False)
+    mb_rev.to_object("Shoreline_Revetments", mats, col, auto_uv_scale=0.18)
+
+    # Longzi Lake east timber boardwalk + slim railing posts
     bw = data.get("boardwalk", [])
     if len(bw) >= 2:
         bm = bmesh.new()
@@ -1659,7 +1857,6 @@ def build_terrain_and_water(data, mats, sat_meta, th, col):
                 bm.verts.new((bx - nx_v * hw, by - ny_v * hw, z0)),
             ]
             bm.faces.new(v)
-            # Lakeside guardrail posts & top rail
             rx, ry = ax - nx_v * (hw - 0.15), ay - ny_v * (hw - 0.15)
             rx2, ry2 = bx - nx_v * (hw - 0.15), by - ny_v * (hw - 0.15)
             bm_r.box_c(rx, ry, z0, 0.18, 0.18, 1.05, M_BRONZE)
@@ -1691,7 +1888,7 @@ def build_terrain_and_water(data, mats, sat_meta, th, col):
     pmesh.materials.append(mats["wet_plaza"])
     link_obj(bpy.data.objects.new("Ceremonial_Plazas", pmesh), col)
 
-    # Photo-7 iconic South Gate oval landscaped island (`southGateOval`) + manicured emerald `fantaSouthMeadow`!
+    # Photo-7 iconic South Gate oval landscaped island + manicured emerald Fanta South Meadow
     sgo = data.get("southGateOval")
     if sgo:
         cx, cy, rx, ry = sgo["cx"], sgo["cy"], sgo["rx"], sgo["ry"]
@@ -1706,7 +1903,7 @@ def build_terrain_and_water(data, mats, sat_meta, th, col):
             mb_ov.quad((ring_in[k][0], ring_in[k][1], 0.30), (ring_out[k][0], ring_out[k][1], 0.30),
                        (ring_out[k2][0], ring_out[k2][1], 0.30), (ring_in[k2][0], ring_in[k2][1], 0.30), M_CURB)
         mb_ov.prism_poly(ring_in, 0.04, 0.16, M_MEADOW, cap_top=True)
-        mb_ov.to_object("South_Gate_Oval_Island", mats, col, auto_uv_scale=0.12)
+        mb_ov.to_object("South_Gate_Oval_Island", mats, col, auto_uv_scale=0.14)
 
     fsm = data.get("fantaSouthMeadow")
     if fsm:
@@ -1718,7 +1915,7 @@ def build_terrain_and_water(data, mats, sat_meta, th, col):
             bm_fm.verts.new((fx1, fy1, 0.062)), bm_fm.verts.new((fx0, fy1, 0.062)),
         ])
         for l in f.loops:
-            l[fm_uv].uv = (l.vert.co.x * 0.06, l.vert.co.y * 0.06)
+            l[fm_uv].uv = (l.vert.co.x * 0.14, l.vert.co.y * 0.14)
         bmesh.ops.recalc_face_normals(bm_fm, faces=bm_fm.faces)
         fmm = bpy.data.meshes.new("Fanta_South_Meadow")
         bm_fm.to_mesh(fmm)
@@ -1773,7 +1970,76 @@ def build_terrain_and_water(data, mats, sat_meta, th, col):
                         mat_idx,
                     )
 
-    # 4-tier vehicular wet asphalt roads (RECOVERED all in-campus OSM service ways!)
+    # 3D Building Plinth Aprons (`散水台基`), Avenue Medians, West/NW Courtyards, Rest Pads & Tree-Pit Curbs!
+    gp = data.get("groundParcels", {})
+    mb_gr = MultiBM()
+    def _inside_water_strict(px, py):
+        for wid, tint, x0, x1, y0, y1, poly, isls in th.waters:
+            if x0 <= px <= x1 and y0 <= py <= y1 and pip(px, py, poly):
+                if any(ix0 <= px <= ix1 and iy0 <= py <= iy1 and pip(px, py, ipoly) for ix0, ix1, iy0, iy1, ipoly in isls):
+                    return False
+                return True
+        return False
+
+    for x0, y0, x1, y1 in gp.get("buildingAprons", []):
+        cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
+        if _inside_water_strict(cx, cy):
+            continue
+        # Keep top at z=0.072 (below 0.085 ceremonial wet granite plazas!) so plazas reflect unobstructed
+        az = th.surface_z(cx, cy) + 0.072
+        mb_gr.box(x0, y0, az - 0.25, x1, y1, az, M_APRON)
+
+    for mx0, my0, mx1, my1 in gp.get("avenueMedians", []):
+        mz = th.surface_z(0.5 * (mx0 + mx1), 0.5 * (my0 + my1))
+        mb_gr.box(mx0, my0, mz - 0.05, mx1, my1, mz + 0.16, M_CURB)
+        if (mx1 - mx0) > 1.2 and (my1 - my0) > 1.2:
+            mb_gr.box(mx0 + 0.26, my0 + 0.26, mz + 0.08, mx1 - 0.26, my1 - 0.26, mz + 0.18, M_MEADOW)
+
+    wc = gp.get("westCourtyards", {})
+    for lx0, ly0, lx1, ly1 in wc.get("lawns", []):
+        mb_gr.box(lx0, ly0, -0.04, lx1, ly1, 0.11, M_CURB)
+        if (lx1 - lx0) > 1.6 and (ly1 - ly0) > 1.6:
+            mb_gr.box(lx0 + 0.35, ly0 + 0.35, 0.04, lx1 - 0.35, ly1 - 0.35, 0.135, M_MEADOW)
+    for wpts in wc.get("walkways", []):
+        add_ribbon(mb_gr, wpts, 2.8, 0.145, max_seg=8.0, mat_idx=M_FOOT, max_z=2.0)
+
+    nwc = gp.get("nwCourtyard", {})
+    for px0, py0, px1, py1 in nwc.get("plazaRects", []):
+        mb_gr.box(px0, py0, -0.06, px1, py1, 0.078, M_APRON)
+    for lx0, ly0, lx1, ly1 in nwc.get("lawnBeds", []):
+        mb_gr.box(lx0, ly0, 0.0, lx1, ly1, 0.18, M_CURB)
+        mb_gr.box(lx0 + 0.35, ly0 + 0.35, 0.08, lx1 - 0.35, ly1 - 0.35, 0.20, M_MEADOW)
+
+    for rp in gp.get("restPads", []):
+        rcx, rcy, rr = rp["cx"], rp["cy"], rp["r"]
+        rz = th.surface_z(rcx, rcy)
+        mb_gr.frustum(rcx, rcy, rz - 0.10, rr + 0.35, rr + 0.35, 0.24, 24, M_CURB, smooth=False)
+        mb_gr.frustum(rcx, rcy, rz + 0.02, rr, rr, 0.14, 24, M_APRON, smooth=False)
+        nb = rp.get("benches", 4)
+        for bi in range(nb):
+            ang = 2.0 * math.pi * bi / nb + 0.35
+            bx, by = rcx + math.cos(ang) * (rr - 1.35), rcy + math.sin(ang) * (rr - 1.35)
+            # Stone garden bench oriented tangentially
+            dx_b, dy_b = -math.sin(ang) * 0.95, math.cos(ang) * 0.95
+            nx_b, ny_b = math.cos(ang) * 0.28, math.sin(ang) * 0.28
+            bz = rz + 0.16
+            mb_gr.quad((bx - dx_b - nx_b, by - dy_b - ny_b, bz + 0.44), (bx + dx_b - nx_b, by + dy_b - ny_b, bz + 0.44),
+                       (bx + dx_b + nx_b, by + dy_b + ny_b, bz + 0.44), (bx - dx_b + nx_b, by - dy_b + ny_b, bz + 0.44), M_TRIM)
+            mb_gr.box_c(bx - dx_b * 0.72, by - dy_b * 0.72, bz, 0.24, 0.24, 0.44, M_CURB)
+            mb_gr.box_c(bx + dx_b * 0.72, by + dy_b * 0.72, bz, 0.24, 0.24, 0.44, M_CURB)
+
+    # Raised granite tree-pit curb frames along major avenue/plaza trees
+    for tx, ty, sc, kind in data.get("trees", []):
+        if (48 <= tx <= 102 and -395 <= ty <= 48) or (414 <= tx <= 434 and -195 <= ty <= 345):
+            tz = th.surface_z(tx, ty)
+            hw_p = 0.85
+            mb_gr.box(tx - hw_p, ty - hw_p, tz, tx + hw_p, ty - hw_p + 0.18, tz + 0.18, M_CURB)
+            mb_gr.box(tx - hw_p, ty + hw_p - 0.18, tz, tx + hw_p, ty + hw_p, tz + 0.18, M_CURB)
+            mb_gr.box(tx - hw_p, ty - hw_p, tz, tx - hw_p + 0.18, ty + hw_p, tz + 0.18, M_CURB)
+            mb_gr.box(tx + hw_p - 0.18, ty - hw_p, tz, tx + hw_p, ty + hw_p, tz + 0.18, M_CURB)
+    mb_gr.to_object("Ground_Aprons_And_Courtyards", mats, col, auto_uv_scale=0.16)
+
+    # 4-tier vehicular wet asphalt roads + junction intersection pads + zebra crosswalks!
     bm_rd = bmesh.new()
     mb_road_det = MultiBM()
     tier_z_base = {
@@ -1825,12 +2091,35 @@ def build_terrain_and_water(data, mats, sat_meta, th, col):
                         add_ribbon(mb_road_det, [(d0x, d0y), (d1x, d1y)], 0.22, road_z + 0.018, max_seg=10.0, mat_idx=M_MARK, max_z=2.6, skip_rect=gate_plaza)
                         pos += dash_len + gap_len
 
+    # Intersections asphalt pads & white zebra crosswalk stripes!
+    mb_ix = MultiBM()
+    for ix in data.get("intersections", []):
+        ix_x, ix_y, ix_r = ix["x"], ix["y"], ix.get("r", 8.5)
+        if gate_plaza[0] <= ix_x <= gate_plaza[2] and gate_plaza[1] <= ix_y <= gate_plaza[3]:
+            continue
+        iz = th.surface_z(ix_x, ix_y) + 0.074
+        if iz > 2.5:
+            continue
+        segs = 14
+        ring = [bm_rd.verts.new((ix_x + ix_r * math.cos(2 * math.pi * k / segs), ix_y + ix_r * math.sin(2 * math.pi * k / segs), iz)) for k in range(segs)]
+        bm_rd.faces.new(ring)
+        if ix.get("crosswalk"):
+            cz = iz + 0.016
+            off = ix_r - 1.8
+            for sx_off in range(-3, 4):
+                mb_ix.box_c(ix_x + sx_off * 0.92, ix_y + off, cz, 0.44, 2.5, 0.012, M_MARK)
+                mb_ix.box_c(ix_x + sx_off * 0.92, ix_y - off, cz, 0.44, 2.5, 0.012, M_MARK)
+    mb_ix.to_object("Road_Intersections_And_Crosswalks", mats, col)
+
+    # All recovered parking lots (w/ painted bay stripes + granite perimeter curbs!)
     for pk in data.get("parkingLots", []):
         x0, y0, x1, y1 = pk["rect"]
         bm_rd.faces.new([
-            bm_rd.verts.new((x0, y0, 0.04)), bm_rd.verts.new((x1, y0, 0.04)),
-            bm_rd.verts.new((x1, y1, 0.04)), bm_rd.verts.new((x0, y1, 0.04)),
+            bm_rd.verts.new((x0, y0, 0.042)), bm_rd.verts.new((x1, y0, 0.042)),
+            bm_rd.verts.new((x1, y1, 0.042)), bm_rd.verts.new((x0, y1, 0.042)),
         ])
+        mb_road_det.box(x0, y0, 0.0, x1, y0 + 0.25, 0.14, M_CURB)
+        mb_road_det.box(x0, y1 - 0.25, 0.0, x1, y1, 0.14, M_CURB)
         sx, sy = x1 - x0, y1 - y0
         if sy >= sx:
             cols = max(2, pk.get("bays", 2))
@@ -1839,7 +2128,7 @@ def build_terrain_and_water(data, mats, sat_meta, th, col):
                 bx0 = x0 + 2.0 + ci * cw
                 bx1 = bx0 + cw * 0.42
                 for sy_p in range(int(y0) + 4, int(y1) - 3, 4):
-                    mb_road_det.quad((bx0, sy_p - 0.08, 0.062), (bx1, sy_p - 0.08, 0.062), (bx1, sy_p + 0.08, 0.062), (bx0, sy_p + 0.08, 0.062), M_MARK)
+                    mb_road_det.quad((bx0, sy_p - 0.08, 0.064), (bx1, sy_p - 0.08, 0.064), (bx1, sy_p + 0.08, 0.064), (bx0, sy_p + 0.08, 0.064), M_MARK)
         else:
             rows = max(2, pk.get("bays", 2))
             rh = (sy - 4.0) / rows
@@ -1847,7 +2136,7 @@ def build_terrain_and_water(data, mats, sat_meta, th, col):
                 by0 = y0 + 2.0 + ri * rh
                 by1 = by0 + rh * 0.44
                 for sx_p in range(int(x0) + 4, int(x1) - 3, 4):
-                    mb_road_det.quad((sx_p - 0.08, by0, 0.062), (sx_p + 0.08, by0, 0.062), (sx_p + 0.08, by1, 0.062), (sx_p - 0.08, by1, 0.062), M_MARK)
+                    mb_road_det.quad((sx_p - 0.08, by0, 0.064), (sx_p + 0.08, by0, 0.064), (sx_p + 0.08, by1, 0.064), (sx_p - 0.08, by1, 0.064), M_MARK)
 
     rd_uv = bm_rd.loops.layers.uv.new("UVMap")
     for f in bm_rd.faces:
@@ -1860,7 +2149,7 @@ def build_terrain_and_water(data, mats, sat_meta, th, col):
     rmesh.materials.append(mats["wet_asphalt"])
     link_obj(bpy.data.objects.new("Campus_Wet_Roads", rmesh), col)
 
-    # Distinct warm pale-ochre stone pedestrian footways & Cultural Hill trails (staggered to avoid crossing Z-fight!)
+    # Distinct sandstone brick pedestrian footways & Cultural Hill trails (world-space paver_brick PBR!)
     for fw_idx, fw in enumerate(data.get("footways", [])):
         pts = fw["pts"]
         w = fw.get("width", 3.0)
@@ -1868,7 +2157,7 @@ def build_terrain_and_water(data, mats, sat_meta, th, col):
         for si in range(len(pts) - 1):
             add_ribbon(mb_road_det, [pts[si], pts[si + 1]], w, z_off + (si % 3) * 0.0007, max_seg=5.0, mat_idx=M_FOOT, max_z=30.0)
 
-    # Central Park circular stone hub pad capping the converging garden trails cleanly (zero star Z-fight!)
+    # Central Park circular stone hub pad capping converging garden trails cleanly
     hub_cx, hub_cy, hub_r, hub_z = -106.0, -88.0, 9.5, 0.122
     hub_ring = [(hub_cx + hub_r * math.cos(2.0 * math.pi * k / 28), hub_cy + hub_r * math.sin(2.0 * math.pi * k / 28), hub_z) for k in range(28)]
     mb_road_det._add_face([mb_road_det.bm.verts.new(p) for p in hub_ring], M_FOOT, smooth=False)
@@ -1881,7 +2170,162 @@ def build_terrain_and_water(data, mats, sat_meta, th, col):
     for hx0, hy0, hx1, hy1 in data.get("hedges", []):
         mb_road_det.box(hx0, hy0, 0.0, hx1, hy1, 1.15, M_HEDGE)
 
-    mb_road_det.to_object("Campus_Curbs_Footways_Hedges", mats, col)
+    # South Gate perimeter fence (white ashlar piers + low plinth wall + wrought-iron pickets, photo-6.jpg!)
+    for fpts in data.get("perimeterFences", []):
+        for fi in range(len(fpts) - 1):
+            ax, ay = fpts[fi]
+            bx, by = fpts[fi + 1]
+            dx, dy = bx - ax, by - ay
+            L = math.hypot(dx, dy)
+            if L < 2.0:
+                continue
+            ux, uy = dx / L, dy / L
+            nx_v, ny_v = -uy, ux
+            # Low stone plinth wall (0.55m tall)
+            for sgn_off in (-0.14, 0.14):
+                mb_road_det.quad((ax + nx_v * sgn_off, ay + ny_v * sgn_off, 0.0), (bx + nx_v * sgn_off, by + ny_v * sgn_off, 0.0),
+                                 (bx + nx_v * sgn_off, by + ny_v * sgn_off, 0.56), (ax + nx_v * sgn_off, ay + ny_v * sgn_off, 0.56), M_TRIM)
+            mb_road_det.quad((ax - nx_v * 0.14, ay - ny_v * 0.14, 0.56), (bx - nx_v * 0.14, by - ny_v * 0.14, 0.56),
+                             (bx + nx_v * 0.14, by + ny_v * 0.14, 0.56), (ax + nx_v * 0.14, ay + ny_v * 0.14, 0.56), M_TRIM)
+            # Top & mid dark iron rails
+            for rz in (1.05, 2.02):
+                mb_road_det.quad((ax - nx_v * 0.04, ay - ny_v * 0.04, rz), (bx - nx_v * 0.04, by - ny_v * 0.04, rz),
+                                 (bx - nx_v * 0.04, by - ny_v * 0.04, rz + 0.06), (ax - nx_v * 0.04, ay - ny_v * 0.04, rz + 0.06), M_BRONZE)
+            pos = 0.0
+            while pos <= L + 0.05:
+                px, py = ax + ux * min(pos, L), ay + uy * min(pos, L)
+                mb_road_det.box_c(px, py, 0.0, 0.56, 0.56, 2.38, M_TRIM)
+                mb_road_det.box_c(px, py, 2.38, 0.68, 0.68, 0.14, M_TRIM)
+                # Picket bars between piers
+                if pos + 4.5 <= L + 0.5:
+                    for pk_i in range(1, 7):
+                        ppos = pos + pk_i * (4.5 / 7.0)
+                        if ppos < L - 0.35:
+                            mb_road_det.box_c(ax + ux * ppos, ay + uy * ppos, 0.56, 0.05, 0.05, 1.54, M_BRONZE)
+                pos += 4.5
+
+    mb_road_det.to_object("Campus_Curbs_Footways_Hedges", mats, col, auto_uv_scale=0.32)
+
+    # Cultural Hill 3D stone retaining arcs, mountain staircases & octagonal summit viewing pavilion!
+    ch = data.get("culturalHill", {})
+    mb_ch = MultiBM()
+    for arc in ch.get("retainingArcs", []):
+        for i in range(len(arc) - 1):
+            ax, ay = arc[i]
+            bx, by = arc[i + 1]
+            dx, dy = bx - ax, by - ay
+            L = math.hypot(dx, dy)
+            if L < 0.8:
+                continue
+            nx_v, ny_v = -dy / L * 0.32, dx / L * 0.32
+            za, zb = th.surface_z(ax, ay), th.surface_z(bx, by)
+            mb_ch.quad((ax + nx_v, ay + ny_v, za - 1.2), (bx + nx_v, by + ny_v, zb - 1.2),
+                       (bx + nx_v, by + ny_v, zb + 1.15), (ax + nx_v, ay + ny_v, za + 1.15), M_QUAY)
+            mb_ch.quad((ax - nx_v, ay - ny_v, za - 1.2), (ax + nx_v, ay + ny_v, za - 1.2),
+                       (ax + nx_v, ay + ny_v, za + 1.15), (ax - nx_v, ay - ny_v, za + 1.15), M_CURB)
+            mb_ch.quad((ax - nx_v, ay - ny_v, za + 1.15), (bx - nx_v, by - ny_v, zb + 1.15),
+                       (bx + nx_v, by + ny_v, zb + 1.15), (ax + nx_v, ay + ny_v, za + 1.15), M_TRIM)
+
+    for st_pts in ch.get("stairs", []):
+        for i in range(len(st_pts) - 1):
+            ax, ay = st_pts[i]
+            bx, by = st_pts[i + 1]
+            L = math.hypot(bx - ax, by - ay)
+            if L < 1.0:
+                continue
+            n_st = max(4, int(L / 1.15))
+            nx_v, ny_v = -(by - ay) / L, (bx - ax) / L
+            for si in range(n_st):
+                t0, t1 = si / n_st, (si + 1) / n_st
+                sx, sy = ax + (bx - ax) * (t0 + t1) * 0.5, ay + (by - ay) * (t0 + t1) * 0.5
+                sz = th.surface_z(sx, sy)
+                mb_ch.box_c(sx, sy, sz - 0.65, 3.2, 1.35, 0.90, M_APRON)
+                # Cheek wall curbs
+                for sgn in (-1.68, 1.68):
+                    mb_ch.box_c(sx + nx_v * sgn, sy + ny_v * sgn, sz - 0.45, 0.34, 0.34, 1.05, M_TRIM)
+
+    sum_p = ch.get("summitPlatform")
+    if sum_p:
+        scx, scy, sr = sum_p["cx"], sum_p["cy"], sum_p["r"]
+        sz = th.surface_z(scx, scy)
+        mb_ch.frustum(scx, scy, sz - 2.6, sr + 0.5, sr + 0.2, 3.0, 20, M_QUAY, smooth=False)
+        mb_ch.frustum(scx, scy, sz + 0.30, sr, sr, 0.25, 20, M_APRON, smooth=False)
+        # Octagonal classical summit viewing pavilion (`山顶观景亭`)
+        pz = sz + 0.55
+        mb_ch.frustum(scx, scy, pz, 4.9, 4.9, 0.45, 8, M_TRIM, smooth=False)
+        for k in range(8):
+            ang = 2.0 * math.pi * k / 8.0 + math.pi / 8.0
+            cx_k, cy_k = scx + math.cos(ang) * 4.2, scy + math.sin(ang) * 4.2
+            mb_ch.frustum(cx_k, cy_k, pz + 0.45, 0.28, 0.24, 4.1, 10, M_TERRA, smooth=True)
+            mb_ch.box_c(cx_k, cy_k, pz + 4.45, 0.72, 0.72, 0.35, M_TRIM)
+        mb_ch.frustum(scx, scy, pz + 4.55, 4.5, 4.5, 0.55, 8, M_TRIM, smooth=False)
+        mb_ch.frustum(scx, scy, pz + 5.05, 6.2, 1.6, 2.8, 8, M_SLATE, smooth=False)
+        mb_ch.frustum(scx, scy, pz + 7.80, 1.6, 0.12, 1.85, 8, M_SLATE, smooth=False)
+        mb_ch.frustum(scx, scy, pz + 9.55, 0.22, 0.04, 0.95, 8, M_BRONZE, smooth=True)
+    mb_ch.to_object("Cultural_Hill_Terraces_And_Summit", mats, col, auto_uv_scale=0.18)
+
+    # Elevated Highway Viaducts & River-Crossing Bridges (东四环, 京港澳高速, 明理路, 河道跨桥!)
+    mb_vd = MultiBM()
+    for vd in data.get("viaducts", []):
+        pts = vd["pts"]
+        w = float(vd.get("width", 13.0))
+        hw = w * 0.5
+        dz = float(vd.get("deck_z", 7.5))
+        pier_sp = float(vd.get("pier_spacing", 32.0))
+        for i in range(len(pts) - 1):
+            ax, ay = pts[i]
+            bx, by = pts[i + 1]
+            dx, dy = bx - ax, by - ay
+            L = math.hypot(dx, dy)
+            if L < 2.0:
+                continue
+            ux, uy = dx / L, dy / L
+            nx_v, ny_v = -uy, ux
+            # Concrete box-girder underside & sides
+            pl_t, pr_t = (ax + nx_v * hw, ay + ny_v * hw, dz), (ax - nx_v * hw, ay - ny_v * hw, dz)
+            ql_t, qr_t = (bx + nx_v * hw, by + ny_v * hw, dz), (bx - nx_v * hw, by - ny_v * hw, dz)
+            pl_b, pr_b = (ax + nx_v * (hw - 0.8), ay + ny_v * (hw - 0.8), dz - 1.15), (ax - nx_v * (hw - 0.8), ay - ny_v * (hw - 0.8), dz - 1.15)
+            ql_b, qr_b = (bx + nx_v * (hw - 0.8), by + ny_v * (hw - 0.8), dz - 1.15), (bx - nx_v * (hw - 0.8), by - ny_v * (hw - 0.8), dz - 1.15)
+            mb_vd.quad(pl_t, pr_t, qr_t, ql_t, M_VIADUCT)
+            mb_vd.quad(pl_b, ql_b, qr_b, pr_b, M_VIADUCT)
+            mb_vd.quad(pl_b, pl_t, ql_t, ql_b, M_VIADUCT)
+            mb_vd.quad(pr_t, pr_b, qr_b, qr_t, M_VIADUCT)
+            # Asphalt roadway top surface & dashed center stripes
+            mb_vd.quad((ax + nx_v * (hw - 0.85), ay + ny_v * (hw - 0.85), dz + 0.05),
+                       (ax - nx_v * (hw - 0.85), ay - ny_v * (hw - 0.85), dz + 0.05),
+                       (bx - nx_v * (hw - 0.85), by - ny_v * (hw - 0.85), dz + 0.05),
+                       (bx + nx_v * (hw - 0.85), by + ny_v * (hw - 0.85), dz + 0.05), M_SLATE)
+            pos = 2.0
+            while pos + 3.5 < L - 1.5:
+                p0x, p0y = ax + ux * pos, ay + uy * pos
+                p1x, p1y = ax + ux * (pos + 3.5), ay + uy * (pos + 3.5)
+                mb_vd.quad((p0x + nx_v * 0.14, p0y + ny_v * 0.14, dz + 0.08),
+                           (p0x - nx_v * 0.14, p0y - ny_v * 0.14, dz + 0.08),
+                           (p1x - nx_v * 0.14, p1y - ny_v * 0.14, dz + 0.08),
+                           (p1x + nx_v * 0.14, p1y + ny_v * 0.14, dz + 0.08), M_MARK)
+                pos += 8.0
+            # Left & right concrete crash barriers
+            for sgn in (-1.0, 1.0):
+                o_in = sgn * (hw - 0.65)
+                o_out = sgn * (hw - 0.05)
+                mb_vd.quad((ax + nx_v * o_out, ay + ny_v * o_out, dz), (bx + nx_v * o_out, by + ny_v * o_out, dz),
+                           (bx + nx_v * o_out, by + ny_v * o_out, dz + 1.05), (ax + nx_v * o_out, ay + ny_v * o_out, dz + 1.05), M_TRIM)
+                mb_vd.quad((ax + nx_v * o_in, ay + ny_v * o_in, dz), (bx + nx_v * o_in, by + ny_v * o_in, dz),
+                           (bx + nx_v * o_in, by + ny_v * o_in, dz + 1.05), (ax + nx_v * o_in, ay + ny_v * o_in, dz + 1.05), M_TRIM)
+                mb_vd.quad((ax + nx_v * o_in, ay + ny_v * o_in, dz + 1.05), (bx + nx_v * o_in, by + ny_v * o_in, dz + 1.05),
+                           (bx + nx_v * o_out, by + ny_v * o_out, dz + 1.05), (ax + nx_v * o_out, ay + ny_v * o_out, dz + 1.05), M_TRIM)
+            # Twin cylindrical concrete piers + crosshead cap beams every pier_sp meters
+            n_piers = max(1, int(L / pier_sp))
+            for pk in range(n_piers + 1):
+                t = pk / n_piers
+                px, py = ax + dx * t, ay + dy * t
+                pz_bot = min(-3.2, th.z(px, py, include_basins=True) - 1.0)
+                pier_h = max(1.0, (dz - 1.75) - pz_bot)
+                for sgn in (-1.0, 1.0):
+                    po = sgn * (hw * 0.56)
+                    mb_vd.frustum(px + nx_v * po, py + ny_v * po, pz_bot, 0.85, 0.82, pier_h, 10, M_VIADUCT, smooth=True)
+                mb_vd.box_c(px, py, dz - 2.05, 1.8 if abs(ux) > abs(uy) else w - 1.8, w - 1.8 if abs(ux) > abs(uy) else 1.8, 0.95, M_VIADUCT)
+    mb_vd.to_object("Viaducts_And_Bridges", mats, col, auto_uv_scale=0.14)
 
     # Sports: true rounded-end 400m stadium oval + grandstand + detailed east courts!
     def add_rect(name, r, z, mat):
@@ -2489,19 +2933,7 @@ def build_materials(sat_path, pbr_dir=""):
     mats["canal_water"] = m_c
     dyn["canal_water"] = (bc, bmp_c, b2_c)
 
-    # 10. Real Satellite Orthophoto Terrain Material
-    m, nt, b, _ = new_mat("HENAU_Terrain_Sat")
-    if sat_path and os.path.exists(sat_path):
-        tex = nt.nodes.new("ShaderNodeTexImage")
-        tex.image = bpy.data.images.load(sat_path, check_existing=True)
-        tex.extension = "EXTEND"
-        nt.links.new(tex.outputs["Color"], b.inputs["Base Color"])
-    else:
-        set_bsdf(b, "Base Color", (0.14, 0.22, 0.09, 1.0))
-    set_bsdf(b, "Roughness", 0.88)
-    set_bsdf(b, ["Coat Roughness", "Clearcoat Roughness"], 0.14)
-    mats["terrain_sat"] = m
-    dyn["terrain_bsdf"] = b
+    # 10. v6: ZERO satellite ground wallpaper (solid PBR terrain materials built in section 13 below)
 
     # 11. PBR Wet Flamed Grey Granite Plaza & Asphalt Roads w/ Physical Puddle Mirrors (photo-2/4/6!)
     def make_wet_pbr_surface(name, prefix, fallback_col, dry_rough, wet_dark, puddle_scale=0.055, bump_str=0.14):
@@ -2632,43 +3064,22 @@ def build_materials(sat_path, pbr_dir=""):
             set_bsdf(b, "Emission Strength", em_s)
         return m, b
 
-    # 13. Dedicated ground, road-tier, East Canteen & sports materials
-    m_fw, nt_fw, b_fw, _ = new_mat("HENAU_Footway")
-    g_fw = nt_fw.nodes.new("ShaderNodeNewGeometry")
-    brk_fw = nt_fw.nodes.new("ShaderNodeTexBrick")
-    brk_fw.inputs["Scale"].default_value = 0.85
-    brk_fw.inputs["Mortar Size"].default_value = 0.04
-    brk_fw.inputs["Color1"].default_value = (0.56, 0.49, 0.37, 1.0)
-    brk_fw.inputs["Color2"].default_value = (0.49, 0.42, 0.31, 1.0)
-    brk_fw.inputs["Mortar"].default_value = (0.28, 0.24, 0.18, 1.0)
-    nt_fw.links.new(g_fw.outputs["Position"], brk_fw.inputs["Vector"])
-    nt_fw.links.new(brk_fw.outputs["Color"], b_fw.inputs["Base Color"])
-    bmp_fw = nt_fw.nodes.new("ShaderNodeBump")
-    bmp_fw.inputs["Strength"].default_value = 0.14
-    bmp_fw.inputs["Distance"].default_value = 0.03
-    nt_fw.links.new(brk_fw.outputs["Fac"], bmp_fw.inputs["Height"])
-    nt_fw.links.new(bmp_fw.outputs["Normal"], b_fw.inputs["Normal"])
-    set_bsdf(b_fw, "Roughness", 0.72)
-    set_bsdf(b_fw, ["Coat Roughness", "Clearcoat Roughness"], 0.12)
-    mats["footway"] = m_fw
-    dyn["footway_bsdf"] = b_fw
-
-    # Manicured emerald lawn (photo-7.jpg south of Fanta & South Gate oval island!)
-    m_md, nt_md, b_md, _ = new_mat("HENAU_Meadow")
-    g_md = nt_md.nodes.new("ShaderNodeNewGeometry")
-    n_md = nt_md.nodes.new("ShaderNodeTexNoise")
-    n_md.inputs["Scale"].default_value = 0.08
-    n_md.inputs["Detail"].default_value = 5.0
-    nt_md.links.new(g_md.outputs["Position"], n_md.inputs["Vector"])
-    cr_md = nt_md.nodes.new("ShaderNodeValToRGB")
-    cr_md.color_ramp.elements[0].position = 0.32
-    cr_md.color_ramp.elements[0].color = (0.095, 0.24, 0.045, 1.0)
-    cr_md.color_ramp.elements[1].position = 0.70
-    cr_md.color_ramp.elements[1].color = (0.15, 0.34, 0.068, 1.0)
-    nt_md.links.new(n_md.outputs["Fac"], cr_md.inputs["Fac"])
-    nt_md.links.new(cr_md.outputs["Color"], b_md.inputs["Base Color"])
-    set_bsdf(b_md, "Roughness", 0.86)
-    mats["meadow"] = m_md
+    # 13. v6 Solid-Ground Direct-Linked PBR Materials (100% exported into GLB — ZERO satellite wallpaper!)
+    mats["footway"], dyn["footway_bsdf"], dyn["footway_rmul"] = make_pbr_mat(
+        "HENAU_Footway", "paver_brick", (0.56, 0.49, 0.37), base_rough=0.72, bump_str=0.20, bump_dist=0.03, coat_rough=0.12
+    )
+    mats["meadow"], dyn["meadow_bsdf"], dyn["meadow_rmul"] = make_pbr_mat(
+        "HENAU_Meadow", "turf_grass", (0.12, 0.28, 0.055), base_rough=0.84, bump_str=0.22, bump_dist=0.04, coat_rough=0.16
+    )
+    mats["terrain_sat"] = mats["meadow"]
+    dyn["terrain_bsdf"] = dyn["meadow_bsdf"]
+    mats["forest_floor"], dyn["forest_bsdf"], dyn["forest_rmul"] = make_pbr_mat(
+        "HENAU_ForestFloor", "forest_mulch", (0.11, 0.13, 0.07), base_rough=0.90, bump_str=0.24, bump_dist=0.05, coat_rough=0.18
+    )
+    mats["riparian_bank"], _ = simple_mat("HENAU_RiparianBank", (0.25, 0.24, 0.20), 0.78)
+    mats["urban_paving"], _ = simple_mat("HENAU_UrbanPaving", (0.27, 0.29, 0.31), 0.78)
+    mats["building_apron"], dyn["apron_bsdf"] = simple_mat("HENAU_BuildingApron", (0.46, 0.44, 0.40), 0.60)
+    mats["viaduct_concrete"], _ = simple_mat("HENAU_ViaductConcrete", (0.36, 0.37, 0.39), 0.70)
 
     mats["curb"], _ = simple_mat("HENAU_Curb", (0.50, 0.50, 0.49), 0.78)
     mats["lane_mark"], _ = simple_mat("HENAU_LaneMark", (0.86, 0.86, 0.83), 0.58)
@@ -2821,8 +3232,13 @@ def update_lighting_and_weather(hour, weather, wetness_ov, rain_ov, fog_ov, worl
         dyn["sand_rmul"].inputs[1].default_value = max(0.55, 1.0 - wet * 0.36)
     set_bsdf(dyn["terra_bsdf"], ["Coat Weight", "Clearcoat"], wet * 0.45)
     set_bsdf(dyn["footway_bsdf"], ["Coat Weight", "Clearcoat"], wet * 0.65)
-    set_bsdf(dyn["footway_bsdf"], "Roughness", max(0.28, 0.72 - wet * 0.36))
-    set_bsdf(dyn["terrain_bsdf"], ["Coat Weight", "Clearcoat"], wet * 0.40)
+    if dyn.get("footway_rmul"):
+        dyn["footway_rmul"].inputs[1].default_value = max(0.45, 1.0 - wet * 0.48)
+    else:
+        set_bsdf(dyn["footway_bsdf"], "Roughness", max(0.28, 0.72 - wet * 0.36))
+    set_bsdf(dyn["meadow_bsdf"], ["Coat Weight", "Clearcoat"], wet * 0.25)
+    if dyn.get("apron_bsdf"):
+        set_bsdf(dyn["apron_bsdf"], ["Coat Weight", "Clearcoat"], wet * 0.55)
 
     is_rainy = (rain > 0.35)
     em_win = max(0.0, night * 7.0 + (1.6 if is_rainy else 0.0))
@@ -3128,31 +3544,23 @@ def _optimize_images_for_glb():
                 node.image = None
         print(f"[GLB-Opt] Unlinked redundant image textures on {mname} (Web Studio uses planar-reflection GLSL).")
 
-    arch_prefixes = ("ashlar_limestone_", "slate_tiles_", "quay_weathered_", "dorm_sandstone_")
-    sat_mat = bpy.data.materials.get("HENAU_Terrain_Sat")
-    sat_imgs = set()
-    if sat_mat and sat_mat.use_nodes:
-        for n in sat_mat.node_tree.nodes:
-            if n.type == "TEX_IMAGE" and n.image is not None:
-                sat_imgs.add(n.image)
-
+    arch_prefixes = ("ashlar_limestone_", "slate_tiles_", "quay_weathered_", "dorm_sandstone_", "turf_grass_", "paver_brick_", "forest_mulch_")
+    ground_aux = ("turf_grass_rough", "turf_grass_bump", "paver_brick_rough", "paver_brick_bump", "forest_mulch_rough", "forest_mulch_bump")
     for img in bpy.data.images:
         if img.source != "FILE" or not img.size[0]:
             continue
         nm = os.path.basename(img.filepath or img.name)
-        if nm.startswith(arch_prefixes) and max(img.size[0], img.size[1]) > 512:
+        if nm.startswith(ground_aux) and max(img.size[0], img.size[1]) > 256:
+            img.scale(256, 256)
+            print(f"[GLB-Opt] Scaled {nm} -> 256x256")
+        elif nm.startswith(arch_prefixes) and max(img.size[0], img.size[1]) > 512:
             img.scale(512, 512)
             print(f"[GLB-Opt] Scaled {nm} -> 512x512")
-        elif img in sat_imgs and max(img.size[0], img.size[1]) > 2048:
-            ratio = img.size[1] / float(img.size[0])
-            nw, nh = 2048, max(256, int(round(2048 * ratio)))
-            img.scale(nw, nh)
-            print(f"[GLB-Opt] Scaled satellite {nm} -> {nw}x{nh}")
 
 
 def export_blend_and_glb(args, out_dir, rain_obj=None):
     if args.export_blend or args.export_assets:
-        blend_path = os.path.join(out_dir, "henau_longzihu_v5_a100.blend")
+        blend_path = os.path.join(out_dir, "henau_longzihu_v6_a100.blend")
         try:
             bpy.ops.file.pack_all()
         except Exception as e:
@@ -3162,7 +3570,7 @@ def export_blend_and_glb(args, out_dir, rain_obj=None):
 
     if args.export_glb or args.export_assets:
         _optimize_images_for_glb()
-        glb_path = os.path.join(out_dir, "henau_longzihu_v5.glb")
+        glb_path = os.path.join(out_dir, "henau_longzihu_v6.glb")
         bpy.ops.object.select_all(action="DESELECT")
         for obj in bpy.context.scene.objects:
             if obj.type == "MESH" and obj != rain_obj:
@@ -3229,7 +3637,7 @@ def main():
     col_fol = get_collection("Foliage")
     col_lgt = get_collection("Lighting")
 
-    print("[Build] Terrain, olive-jade lakes, oval island, Fanta meadow, 4-tier roads, footways & courts ...")
+    print("[Build] v6 DEM solid-ground terrain, Jialu river, viaducts, revetments, aprons, medians, crosswalks & courts ...")
     build_terrain_and_water(data, mats, sat_meta, th, col_env)
     print("[Build] Beaux-Arts hero landmarks, tri-arch South Gate, balustrades & cable-stayed bridge ...")
     build_hero_landmarks(data, mats, col_bld)
@@ -3250,6 +3658,11 @@ def main():
             bpy.context.scene.camera = cam
             update_lighting_and_weather(hr, wt, wet_ov, rain_ov, fog_ov, world_refs, dyn, lights, rain_obj=rain_obj, active_cam=cam)
             out_png = os.path.join(args.out_dir, f"{sname}_{wt}_{int(hr*100):04d}.png")
+            if args.skip_existing and os.path.exists(out_png) and os.path.getsize(out_png) > 100000:
+                _assert_render_bright(out_png, hr)
+                print(f"[Render] Skipped existing {out_png}")
+                rendered.append(os.path.basename(out_png))
+                continue
             bpy.context.scene.render.filepath = out_png
             bpy.ops.render.render(write_still=True)
             _assert_render_bright(out_png, hr)
@@ -3290,15 +3703,16 @@ def main():
                 rendered.append(os.path.basename(out_png))
 
     manifest = {
-        "schema": "v5",
+        "schema": "v6",
         "profile": "a100_optix" if args.a100_optix else ("fast_preview" if args.fast_preview else "default"),
         "campus": data["meta"]["name"],
+        "sat_wallpaper": False,
+        "dem_source": (data.get("elevationGrid") or {}).get("source", "engineered"),
         "resolution": args.resolution,
         "samples": 16 if args.fast_preview else args.samples,
         "pbr_size": pbr_size,
-        "sat_zoom": sat_meta.get("zoom"),
         "rendered": rendered,
-        "assets": [f for f in ("henau_longzihu_v5_a100.blend", "henau_longzihu_v5.glb") if os.path.exists(os.path.join(args.out_dir, f))],
+        "assets": [f for f in ("henau_longzihu_v6_a100.blend", "henau_longzihu_v6.glb") if os.path.exists(os.path.join(args.out_dir, f))],
     }
     with open(os.path.join(args.out_dir, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=2)

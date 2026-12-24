@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<title>河南农业大学龙子湖校区 · v5 A100 影视级 3D 全景工坊</title>
+<title>河南农业大学龙子湖校区 · v6 全三维 影视级 3D 全景工坊</title>
 <link rel="icon" href="data:," />
 <style>
   :root {
@@ -206,8 +206,8 @@
 <div id="canvas-wrap"></div>
 
 <div id="loader">
-  <div class="ld-title">河南农业大学 · 龙子湖校区 3D v5 A100</div>
-  <div class="ld-sub" id="ld-status">正在加载 Colab A100 v5 高精度模型 (9.29 MB Draco GLB + 2K PBR + Z18 卫片)…</div>
+  <div class="ld-title">河南农业大学 · 龙子湖校区 3D v6 全三维</div>
+  <div class="ld-sub" id="ld-status">正在加载 Colab A100 v6 全三维模型 (实景 DEM 高程 · 全三维地面/河道/高架 · 2K PBR)…</div>
   <div class="ld-bar"><div class="ld-fill" id="ld-fill"></div></div>
   <div class="ld-pct" id="ld-pct">0%</div>
 </div>
@@ -215,8 +215,8 @@
 <div class="brand">
   <div class="brand-dot"></div>
   <div>
-    <h1>河南农业大学 · 龙子湖校区 v5 A100</h1>
-    <p>2K PBR · 植物学叶簇 · 三拱南大门/南苑餐厅 · A100 OptiX</p>
+    <h1>河南农业大学 · 龙子湖校区 v6 全三维</h1>
+    <p>实景 DEM 高程 · 全三维地面/河道/高架建模 · 2K PBR · A100 光追</p>
   </div>
 </div>
 
@@ -267,7 +267,7 @@
       <button class="chip" id="btn-shot">截图</button>
       <button class="chip" id="btn-rec">录屏</button>
     </div>
-    <div class="hint">拖拽旋转 · 滚轮/双指缩放 · 右键平移<br/>模型：henau_longzihu_v5.glb (9.29 MB Draco)</div>
+    <div class="hint">拖拽旋转 · 滚轮/双指缩放 · 右键平移<br/>模型：henau_longzihu_v6.glb (Draco)</div>
   </div>
 </aside>
 
@@ -276,12 +276,12 @@
 <section id="gallery" aria-label="4K Cycles 成片画廊">
   <div class="gal-hd">
     <div>
-      <h2 id="gal-title">Colab A100 · v5 4K Cycles OptiX 光追成片 (3840×2160 · 256 spp)</h2>
-      <p id="gal-sub">基于 2K PBR 材质、Esri Z18 正射底图与 Blender 4.2.3 LTS A100 OptiX 渲染 · Cloudflare R2 边缘直出</p>
+      <h2 id="gal-title">Colab A100 · v6 4K Cycles OptiX 光追成片 (3840×2160 · 256 spp)</h2>
+      <p id="gal-sub">基于实景 DEM 高程、全三维地面/河道/高架建模、2K PBR 材质与 Blender 4.2.3 LTS A100 OptiX 渲染 · Cloudflare R2 边缘直出</p>
     </div>
     <div class="gal-links">
-      <a class="primary" href="/colab-outputs/henau_longzihu_v5.glb" download>下载 GLB (9.29 MB)</a>
-      <a href="/colab-outputs/henau_longzihu_v5_a100.blend" download>下载 .blend (110.8 MB)</a>
+      <a class="primary" href="/colab-outputs/henau_longzihu_v6.glb" download>下载 GLB</a>
+      <a href="/colab-outputs/henau_longzihu_v6_a100.blend" download>下载 .blend</a>
       <button class="gal-close" id="btn-close-gallery">关闭</button>
     </div>
   </div>
@@ -310,7 +310,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-const DEFAULT_GLB_URL = '/colab-outputs/henau_longzihu_v5.glb';
+const DEFAULT_GLB_URL = '/colab-outputs/henau_longzihu_v6.glb';
 
 // 13 Camera Presets converted from Blender Z-up (x, y, z) -> Three.js Y-up (x, z, -y)
 const PRESETS = [
@@ -340,14 +340,14 @@ const WEATHER_DEFS = {
 };
 
 const GALLERY_ITEMS = [
-  { file: 'aerial_hero_dji_clear_1525.png', title: '航拍全景 · DJI 视角', meta: '15:15 晴 · 4K 256spp · v5 A100' },
-  { file: 'south_gate_rainy_rainy_day_1430.png', title: '南大门 · 三拱雨天倒影', meta: '14:18 雨天 · 4K 256spp · v5 A100', v5Only: true },
-  { file: 'mirror_lake_rainy_rainy_day_1430.png', title: '镜湖雨景 · 驳岸与宝瓶栏杆', meta: '14:18 雨天 · 4K 256spp · v5 A100', v5Only: true },
-  { file: 'nanyuan_canteen_rainy_rainy_day_1775.png', title: '南苑餐厅 · 格栅招牌与商铺倒影', meta: '17:45 雨天 · 4K 256spp · v5 A100', v5Only: true },
-  { file: 'east_dorms_canteens_clear_1525.png', title: '东区宿舍庭院 · 食堂与运动场', meta: '15:15 晴 · 4K 256spp · v5 A100' },
-  { file: 'longzi_golden_clear_1764.png', title: '龙子湖金辉 · 第二实验楼', meta: '17:39 晴 · 4K 256spp · v5 A100' },
-  { file: 'library_mirror_blue_clear_1875.png', title: '镜湖蓝调 · 图书馆穹顶', meta: '18:45 晴 · 4K 256spp · v5 A100' },
-  { file: 'fanta_rainy_night_heavy_rain_2050.png', title: '繁塔雨夜 · 蓝色水渠倒影', meta: '20:30 暴雨 · 4K 256spp · v5 A100' },
+  { file: 'aerial_hero_dji_clear_1525.png', title: '航拍全景 · DJI 视角', meta: '15:15 晴 · 4K 256spp · v6 A100' },
+  { file: 'south_gate_rainy_rainy_day_1430.png', title: '南大门 · 三拱雨天倒影', meta: '14:18 雨天 · 4K 256spp · v6 A100', v5Only: true },
+  { file: 'mirror_lake_rainy_rainy_day_1430.png', title: '镜湖雨景 · 驳岸与宝瓶栏杆', meta: '14:18 雨天 · 4K 256spp · v6 A100', v5Only: true },
+  { file: 'nanyuan_canteen_rainy_rainy_day_1775.png', title: '南苑餐厅 · 格栅招牌与商铺倒影', meta: '17:45 雨天 · 4K 256spp · v6 A100', v5Only: true },
+  { file: 'east_dorms_canteens_clear_1525.png', title: '东区宿舍庭院 · 食堂与运动场', meta: '15:15 晴 · 4K 256spp · v6 A100' },
+  { file: 'longzi_golden_clear_1764.png', title: '龙子湖金辉 · 第二实验楼', meta: '17:39 晴 · 4K 256spp · v6 A100' },
+  { file: 'library_mirror_blue_clear_1875.png', title: '镜湖蓝调 · 图书馆穹顶', meta: '18:45 晴 · 4K 256spp · v6 A100' },
+  { file: 'fanta_rainy_night_heavy_rain_2050.png', title: '繁塔雨夜 · 蓝色水渠倒影', meta: '20:30 暴雨 · 4K 256spp · v6 A100' },
   { file: 'admin_twilight_light_rain_1835.png', title: '行政综合楼 · 暮色雨后', meta: '18:21 小雨 · v4', v4Only: true },
 ];
 
@@ -369,13 +369,20 @@ const state = {
 
 const wrap = document.getElementById('canvas-wrap');
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+const gl = renderer.getContext();
+const dbg = gl ? gl.getExtension('WEBGL_debug_renderer_info') : null;
+const gpuRenderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
+const isSoftwareGPU = /SwiftShader|llvmpipe|Software|Microsoft Basic/i.test(gpuRenderer);
+renderer.setPixelRatio(isSoftwareGPU ? 1 : Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 let reflDirty = true;
 let lastCamSig = '';
+let lastActiveTime = performance.now();
+let lastIdleRender = -10;
+const markActive = () => { lastActiveTime = performance.now(); };
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.92;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -396,6 +403,10 @@ controls.maxPolarAngle = Math.PI * 0.495;
 controls.minDistance = 8;
 controls.maxDistance = 2600;
 controls.update();
+controls.addEventListener('change', markActive);
+['pointerdown', 'pointermove', 'wheel', 'touchstart', 'keydown'].forEach((ev) => {
+  window.addEventListener(ev, markActive, { passive: true });
+});
 
 // Physical Sky + PMREM environment generator
 const sky = new Sky();
@@ -413,7 +424,7 @@ skyEnvScene.add(skyEnvClone);
 // Primary Sun / Moon + Hemisphere ambient
 const sunLight = new THREE.DirectionalLight(0xfff0d4, 2.8);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.mapSize.set(isSoftwareGPU ? 1024 : 2048, isSoftwareGPU ? 1024 : 2048);
 sunLight.shadow.camera.near = 50;
 sunLight.shadow.camera.far = 2200;
 const SC = 600;
@@ -458,7 +469,7 @@ composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
 
 // Shared planar mirror reflection render target (y = 0.0) for ALL 4 lakes + wet puddles!
-const reflSize = window.innerWidth < 720 ? 512 : 1024;
+const reflSize = (isSoftwareGPU || window.innerWidth < 720) ? 512 : 1024;
 const reflectRT = new THREE.WebGLRenderTarget(reflSize, reflSize, {
   minFilter: THREE.LinearFilter,
   magFilter: THREE.LinearFilter,
@@ -475,6 +486,7 @@ const biasMatrix = new THREE.Matrix4().set(
   0, 0, 0, 1
 );
 const planarReflectors = [];
+const leafInstancedMeshes = [];
 const waterMaterials = [];
 const wetMaterials = [];
 const hydratedMats = {};
@@ -717,7 +729,7 @@ const particles = new THREE.Points(pGeo, pMat);
 particles.frustumCulled = false;
 scene.add(particles);
 
-// Hydrate exported glTF materials cleanly (preserve v5 embedded PBR & RGBA leaf cutout maps, hydrate v4 procedural mats!)
+// Hydrate exported glTF materials cleanly (preserve v6/v5 embedded PBR & RGBA leaf cutout maps, hydrate v4 procedural mats!)
 function tuneEmbeddedTex(tex, isSRGB = true) {
   if (!tex) return;
   if (isSRGB) tex.colorSpace = THREE.SRGBColorSpace;
@@ -822,8 +834,36 @@ function hydrateMaterial(mat) {
       roughness: name === 'HENAU_NanyuanSign' ? 0.28 : 0.18,
       clearcoat: 0.45,
     });
-  } else if (name === 'HENAU_Meadow') {
-    out = new THREE.MeshStandardMaterial({ name, color: 0x3f7826, roughness: 0.86 });
+  } else if (name === 'HENAU_Meadow' || name === 'HENAU_TurfGrass') {
+    if (mat.map) {
+      tuneEmbeddedTex(mat.map, true);
+      tuneEmbeddedTex(mat.roughnessMap, false);
+      tuneEmbeddedTex(mat.normalMap, false);
+      out = new THREE.MeshStandardMaterial({
+        name, color: 0xffffff, map: mat.map,
+        roughnessMap: mat.roughnessMap || null,
+        normalMap: mat.normalMap || null,
+        roughness: mat.roughnessMap ? 1.0 : 0.84,
+        metalness: 0.0,
+      });
+    } else {
+      out = new THREE.MeshStandardMaterial({ name, color: 0x3f7826, roughness: 0.84 });
+    }
+  } else if (name === 'HENAU_ForestFloor') {
+    if (mat.map) {
+      tuneEmbeddedTex(mat.map, true);
+      tuneEmbeddedTex(mat.roughnessMap, false);
+      tuneEmbeddedTex(mat.normalMap, false);
+      out = new THREE.MeshStandardMaterial({
+        name, color: 0xffffff, map: mat.map,
+        roughnessMap: mat.roughnessMap || null,
+        normalMap: mat.normalMap || null,
+        roughness: mat.roughnessMap ? 1.0 : 0.90,
+        metalness: 0.0,
+      });
+    } else {
+      out = new THREE.MeshStandardMaterial({ name, color: 0x2f3b24, roughness: 0.90 });
+    }
   } else if (name === 'HENAU_Bronze') {
     out = new THREE.MeshStandardMaterial({ name, color: 0x1e2025, roughness: 0.30, metalness: 0.68 });
   } else if (name === 'HENAU_RoomWarm') {
@@ -874,7 +914,34 @@ function hydrateMaterial(mat) {
   } else if (name === 'HENAU_LampGlobe') {
     out = new THREE.MeshStandardMaterial({ name, color: 0xffe4ad, roughness: 0.15, emissive: 0xffc56b, emissiveIntensity: 0.4 });
   } else if (name === 'HENAU_Footway') {
-    out = new THREE.MeshPhysicalMaterial({ name, color: 0xc2b092, roughness: 0.72, metalness: 0.0, bumpMap: stoneBump, bumpScale: 0.08, clearcoat: 0, clearcoatRoughness: 0.14 });
+    if (mat.map) {
+      tuneEmbeddedTex(mat.map, true);
+      tuneEmbeddedTex(mat.roughnessMap, false);
+      tuneEmbeddedTex(mat.normalMap, false);
+      out = new THREE.MeshPhysicalMaterial({
+        name, color: 0xffffff, map: mat.map,
+        roughnessMap: mat.roughnessMap || null,
+        normalMap: mat.normalMap || null,
+        roughness: mat.roughnessMap ? 1.0 : 0.72,
+        metalness: 0.0, clearcoat: 0, clearcoatRoughness: 0.14,
+      });
+    } else {
+      out = new THREE.MeshPhysicalMaterial({
+        name, color: 0xc2b092, roughness: 0.72, metalness: 0.0,
+        bumpMap: stoneBump, bumpScale: 0.08, clearcoat: 0, clearcoatRoughness: 0.14,
+      });
+    }
+  } else if (name === 'HENAU_RiparianBank') {
+    out = new THREE.MeshStandardMaterial({ name, color: 0x5c5b52, roughness: 0.78 });
+  } else if (name === 'HENAU_UrbanPaving') {
+    out = new THREE.MeshStandardMaterial({ name, color: 0x676b70, roughness: 0.78 });
+  } else if (name === 'HENAU_BuildingApron') {
+    out = new THREE.MeshPhysicalMaterial({
+      name, color: 0xb9b4aa, roughness: 0.60, metalness: 0.0,
+      clearcoat: 0, clearcoatRoughness: 0.14,
+    });
+  } else if (name === 'HENAU_ViaductConcrete') {
+    out = new THREE.MeshStandardMaterial({ name, color: 0x8d9196, roughness: 0.70 });
   } else if (name === 'HENAU_Curb') {
     out = new THREE.MeshStandardMaterial({ name, color: 0x9b9b96, roughness: 0.78 });
   } else if (name === 'HENAU_LaneMark') {
@@ -996,9 +1063,12 @@ function updateEnvironment(forcePMREM = false) {
   if (hydratedMats.HENAU_QuayWall) hydratedMats.HENAU_QuayWall.clearcoat = w * 0.68;
   if (hydratedMats.HENAU_DormSandstone) hydratedMats.HENAU_DormSandstone.clearcoat = w * 0.40;
   if (hydratedMats.HENAU_DormTerracotta) hydratedMats.HENAU_DormTerracotta.clearcoat = w * 0.45;
+  if (hydratedMats.HENAU_BuildingApron) hydratedMats.HENAU_BuildingApron.clearcoat = w * 0.55;
   if (hydratedMats.HENAU_Footway) {
     hydratedMats.HENAU_Footway.clearcoat = w * 0.60;
-    hydratedMats.HENAU_Footway.roughness = Math.max(0.28, 0.72 - w * 0.36);
+    hydratedMats.HENAU_Footway.roughness = hydratedMats.HENAU_Footway.roughnessMap
+      ? 1.0
+      : Math.max(0.28, 0.72 - w * 0.36);
   }
   const isRainy = state.rain > 0.35;
   const emWin = night * 3.8 + (isRainy ? 1.1 : 0);
@@ -1074,8 +1144,8 @@ const ldStatus = document.getElementById('ld-status');
 
 async function startLoad() {
   let glbUrl = DEFAULT_GLB_URL;
-  let verTag = 'v5';
-  window.__henau_ver = 'v5';
+  let verTag = 'v6';
+  window.__henau_ver = 'v6';
   try {
     const resp = await fetch('/api/colab-list');
     if (resp.ok) {
@@ -1083,34 +1153,79 @@ async function startLoad() {
       const items = listing.items || [];
       const itemMap = new Map(items.map((x) => [x.name, x]));
       const names = new Set(itemMap.keys());
+      const hasV6 = names.has('henau_longzihu_v6.glb');
       const hasV5 = names.has('henau_longzihu_v5.glb');
       const hasV4 = names.has('henau_longzihu_v4.glb');
-      if (hasV5 || hasV4) {
-        verTag = hasV5 ? 'v5' : 'v4';
-        const glbName = hasV5 ? 'henau_longzihu_v5.glb' : 'henau_longzihu_v4.glb';
-        const blendName = hasV5 ? 'henau_longzihu_v5_a100.blend' : 'henau_longzihu_v4.blend';
+      if (hasV6 || hasV5 || hasV4) {
+        verTag = hasV6 ? 'v6' : (hasV5 ? 'v5' : 'v4');
+        const glbName = hasV6 ? 'henau_longzihu_v6.glb' : (hasV5 ? 'henau_longzihu_v5.glb' : 'henau_longzihu_v4.glb');
+        const blendName = hasV6 ? 'henau_longzihu_v6_a100.blend' : (hasV5 ? 'henau_longzihu_v5_a100.blend' : 'henau_longzihu_v4.blend');
         glbUrl = `/colab-outputs/${glbName}`;
-        const glbMb = (itemMap.get(glbName).size / 1048576).toFixed(2);
-        document.title = hasV5 ? '河南农业大学龙子湖校区 · v5 A100 影视级 3D 全景工坊' : '河南农业大学龙子湖校区 · v4 影视级 3D 全景工坊';
+        const glbEntry = itemMap.get(glbName);
+        const glbMb = (glbEntry && Number.isFinite(glbEntry.size)) ? (glbEntry.size / 1048576).toFixed(2) : null;
+        const sizeLabel = glbMb ? ` (${glbMb} MB Draco)` : ' (Draco)';
+        const metaMap = {
+          v6: {
+            title: '河南农业大学龙子湖校区 · v6 全三维 影视级 3D 全景工坊',
+            brandH1: '河南农业大学 · 龙子湖校区 v6 全三维',
+            brandP: '实景 DEM 高程 · 全三维地面/河道/高架建模 · 2K PBR · A100 光追',
+            ldTitle: '河南农业大学 · 龙子湖校区 3D v6 全三维',
+            ldSub: `正在加载 Colab A100 v6 全三维模型${glbMb ? ` (${glbMb} MB Draco GLB)` : ''} · 实景 DEM 高程 · 2K PBR…`,
+            galTitle: 'Colab A100 · v6 4K Cycles OptiX 光追成片 (3840×2160 · 256 spp)',
+            galSub: '基于实景 DEM 高程、全三维地面/河道/高架建模、2K PBR 材质与 Blender 4.2.3 LTS A100 OptiX 渲染 · Cloudflare R2 边缘直出',
+          },
+          v5: {
+            title: '河南农业大学龙子湖校区 · v5 A100 影视级 3D 全景工坊',
+            brandH1: '河南农业大学 · 龙子湖校区 v5 A100',
+            brandP: '2K PBR · 植物学叶簇 · 三拱南大门/南苑餐厅 · A100 OptiX',
+            ldTitle: '河南农业大学 · 龙子湖校区 3D v5 A100',
+            ldSub: `正在加载 Colab A100 v5 高精度模型${glbMb ? ` (${glbMb} MB Draco GLB + 2K PBR + Z18 卫片)` : ''}…`,
+            galTitle: 'Colab A100 · v5 4K Cycles OptiX 光追成片 (3840×2160 · 256 spp)',
+            galSub: '基于 2K PBR 材质、Esri Z18 正射底图与 Blender 4.2.3 LTS A100 OptiX 渲染 · Cloudflare R2 边缘直出',
+          },
+          v4: {
+            title: '河南农业大学龙子湖校区 · v4 影视级 3D 全景工坊',
+            brandH1: '河南农业大学 · 龙子湖校区 v4',
+            brandP: 'Esri Z18 正射底图 · 3D 校园模型 · A100 OptiX',
+            ldTitle: '河南农业大学 · 龙子湖校区 3D v4',
+            ldSub: `正在加载 v4 校园模型${glbMb ? ` (${glbMb} MB Draco GLB)` : ''}…`,
+            galTitle: 'Colab A100 · v4 Cycles 光追成片',
+            galSub: '基于 Esri Z18 正射底图与 Blender Cycles 渲染 · Cloudflare R2 边缘直出',
+          },
+        };
+        const m = metaMap[verTag];
+        document.title = m.title;
         const brandH1 = document.querySelector('.brand h1');
-        if (brandH1) brandH1.textContent = hasV5 ? '河南农业大学 · 龙子湖校区 v5 A100' : '河南农业大学 · 龙子湖校区 v4';
+        if (brandH1) brandH1.textContent = m.brandH1;
         const brandP = document.querySelector('.brand p');
-        if (brandP && hasV5) brandP.textContent = '2K PBR · 植物学叶簇 · 三拱南大门/南苑餐厅 · A100 OptiX';
+        if (brandP) brandP.textContent = m.brandP;
         const ldTitle = document.querySelector('.ld-title');
-        if (ldTitle) ldTitle.textContent = hasV5 ? '河南农业大学 · 龙子湖校区 3D v5 A100' : '河南农业大学 · 龙子湖校区 3D v4';
+        if (ldTitle) ldTitle.textContent = m.ldTitle;
+        if (ldStatus) ldStatus.textContent = m.ldSub;
         const galTitle = document.getElementById('gal-title');
-        if (galTitle && hasV5) galTitle.textContent = 'Colab A100 · v5 4K Cycles OptiX 光追成片 (3840×2160 · 256 spp)';
+        if (galTitle) galTitle.textContent = m.galTitle;
+        const galSub = document.getElementById('gal-sub');
+        if (galSub) galSub.textContent = m.galSub;
         const hintEl = document.querySelector('#panel .hint');
-        if (hintEl) hintEl.innerHTML = `拖拽旋转 · 滚轮/双指缩放 · 右键平移<br/>模型：${glbName} (${glbMb} MB Draco)`;
+        if (hintEl) hintEl.innerHTML = `拖拽旋转 · 滚轮/双指缩放 · 右键平移<br/>模型：${glbName}${sizeLabel}`;
         const galLinks = document.querySelector('#gallery .gal-links');
         if (galLinks) {
           const glbA = galLinks.querySelector('a.primary');
-          if (glbA) { glbA.href = glbUrl; glbA.textContent = `下载 GLB (${glbMb} MB)`; }
+          if (glbA) { glbA.href = glbUrl; glbA.textContent = glbMb ? `下载 GLB (${glbMb} MB)` : '下载 GLB'; }
           const blendItem = itemMap.get(blendName);
           const blendA = galLinks.querySelector('a:not(.primary)');
-          if (blendA && blendItem) {
-            blendA.href = `/colab-outputs/${blendName}`;
-            blendA.textContent = `下载 .blend (${(blendItem.size / 1048576).toFixed(1)} MB)`;
+          if (blendA) {
+            if (blendItem && Number.isFinite(blendItem.size)) {
+              blendA.href = `/colab-outputs/${blendName}`;
+              blendA.textContent = `下载 .blend (${(blendItem.size / 1048576).toFixed(1)} MB)`;
+              blendA.style.display = '';
+            } else if (blendItem) {
+              blendA.href = `/colab-outputs/${blendName}`;
+              blendA.textContent = '下载 .blend';
+              blendA.style.display = '';
+            } else {
+              blendA.style.display = 'none';
+            }
           }
         }
       }
@@ -1118,7 +1233,7 @@ async function startLoad() {
       if (typeof window.__henau_rebuildGallery === 'function') window.__henau_rebuildGallery(names);
     }
   } catch (e) {
-    // Fallback cleanly to DEFAULT_GLB_URL (live v4)
+    // Fallback cleanly to DEFAULT_GLB_URL (v6)
   }
 
   gltfLoader.load(
@@ -1133,7 +1248,7 @@ async function startLoad() {
 
       const instanceBuckets = new Map();
       const toRemove = [];
-      const shadowSkip = /^(Water_|Ceremonial_Plazas|Campus_Wet_Roads|Campus_Curbs_Footways_Hedges|Horizon_Apron|Track_|Court_|Tennis_|Basket_|East_Dorm_Courtyard_Lawns|Fanta_South_Meadow)/;
+      const shadowSkip = /^(Water_|Ceremonial_Plazas|Campus_Wet_Roads|Campus_Curbs_Footways_Hedges|Road_Intersections_And_Crosswalks|Shoreline_Revetments|Horizon_Apron|Track_|Court_|Tennis_|Basket_|East_Dorm_Courtyard_Lawns|Fanta_South_Meadow|HENAU_Terrain_3D)/;
 
       const treePalette = [
         new THREE.Color(0x98b57d), new THREE.Color(0xa6c486), new THREE.Color(0x88a872),
@@ -1207,7 +1322,7 @@ async function startLoad() {
       instGroup.name = 'InstancedCampusProps';
       for (const bucket of instanceBuckets.values()) {
         const im = new THREE.InstancedMesh(bucket.geo, bucket.mat, bucket.matrices.length);
-        im.castShadow = bucket.mat.name !== 'HENAU_LampGlobe';
+        im.castShadow = bucket.mat.name !== 'HENAU_LampGlobe' && !(isSoftwareGPU && bucket.isLeaf);
         im.receiveShadow = true;
         for (let i = 0; i < bucket.matrices.length; i++) {
           im.setMatrixAt(i, bucket.matrices[i]);
@@ -1222,6 +1337,7 @@ async function startLoad() {
         }
         im.instanceMatrix.needsUpdate = true;
         if (im.instanceColor) im.instanceColor.needsUpdate = true;
+        if (bucket.isLeaf) leafInstancedMeshes.push(im);
         instGroup.add(im);
       }
       scene.add(root);
@@ -1237,10 +1353,11 @@ async function startLoad() {
       if (qp.get('weather') && WEATHER_DEFS[qp.get('weather')]) setWeather(qp.get('weather'));
 
       state.ready = true;
+      markActive();
       ldFill.style.width = '100%';
       ldPct.textContent = '100%';
       setTimeout(() => document.getElementById('loader').classList.add('hide'), 280);
-      console.log(`[HENAU ${verTag}] Ready! Instanced buckets: ${instanceBuckets.size}, removed singles: ${toRemove.length}, reflectors: ${planarReflectors.length}`);
+      console.log(`[HENAU ${verTag}] Ready! Instanced buckets: ${instanceBuckets.size}, removed singles: ${toRemove.length}, reflectors: ${planarReflectors.length}, softwareGPU: ${isSoftwareGPU}`);
     },
     (xhr) => {
       if (xhr.total) {
@@ -1278,8 +1395,11 @@ function renderPlanarReflection() {
   textureMatrix.multiply(mirrorCam.projectionMatrix);
   textureMatrix.multiply(mirrorCam.matrixWorldInverse);
 
-  // Hide water/wet overlays & particles during mirror pass
+  // Hide water/wet overlays & particles during mirror pass (and leaf cards on software GPUs)
   for (const r of planarReflectors) r.visible = false;
+  if (isSoftwareGPU) {
+    for (const im of leafInstancedMeshes) im.visible = false;
+  }
   particles.visible = false;
   renderer.clippingPlanes = [clipPlaneY0];
   renderer.setRenderTarget(reflectRT);
@@ -1288,6 +1408,9 @@ function renderPlanarReflection() {
   renderer.setRenderTarget(null);
   renderer.clippingPlanes = [];
   particles.visible = true;
+  if (isSoftwareGPU) {
+    for (const im of leafInstancedMeshes) im.visible = true;
+  }
   for (const r of planarReflectors) r.visible = true;
 }
 
@@ -1318,6 +1441,7 @@ function toast(msg) {
 function applyPreset(id, instant = false) {
   const p = PRESETS.find((x) => x.id === id);
   if (!p) return;
+  markActive();
   state.preset = id;
   state.touring = false;
   document.getElementById('btn-tour').classList.remove('active');
@@ -1343,6 +1467,7 @@ let camAnim = null;
 
 function setWeather(wt) {
   if (!WEATHER_DEFS[wt]) return;
+  markActive();
   state.weather = wt;
   const d = WEATHER_DEFS[wt];
   state.wet = d.wet;
@@ -1360,6 +1485,7 @@ function setWeather(wt) {
 }
 
 function setTime(h) {
+  markActive();
   state.hour = Math.max(0, Math.min(24, Number(h)));
   document.getElementById('rng-time').value = state.hour;
   document.getElementById('val-time').textContent = formatTime(state.hour);
@@ -1385,22 +1511,27 @@ PRESETS.forEach((p, idx) => {
   presetBar.appendChild(b);
 });
 
-// Build 4K Gallery Grid (keeps live v4 6-shot gallery until v5 renders arrive in R2!)
+// Build 4K Gallery Grid (shows all 8 v6/v5 renders; hides v4-only admin_twilight when v6 or v5 renders exist)
 const galGrid = document.getElementById('gal-grid');
 const lb = document.getElementById('lightbox');
 window.__henau_rebuildGallery = (availableNames) => {
+  const activeVer = window.__henau_ver || 'v6';
   const hasV5Renders = Boolean(availableNames && availableNames.has('south_gate_rainy_rainy_day_1430.png'));
+  const hideV4Only = hasV5Renders || activeVer === 'v6';
   galGrid.innerHTML = '';
   GALLERY_ITEMS.forEach((it) => {
-    if (it.v5Only && (!availableNames || !availableNames.has(it.file))) return;
-    if (it.v4Only && hasV5Renders) return;
+    if (it.v5Only && availableNames && !availableNames.has(it.file)) return;
+    if (it.v4Only && hideV4Only) return;
+    const meta = it.v4Only
+      ? it.meta
+      : (activeVer === 'v4' ? it.meta.replace(' · 4K 256spp · v6 A100', ' · v4') : it.meta.replace('v6 A100', `${activeVer} A100`));
     const url = `/colab-outputs/${it.file}`;
     const card = document.createElement('div');
     card.className = 'gal-card';
-    card.innerHTML = `<img loading="lazy" src="${url}" alt="${it.title}" /><div class="gal-cap"><strong>${it.title}</strong><span>${it.meta}</span></div>`;
+    card.innerHTML = `<img loading="lazy" src="${url}" alt="${it.title}" /><div class="gal-cap"><strong>${it.title}</strong><span>${meta}</span></div>`;
     card.onclick = () => {
       document.getElementById('lb-img').src = url;
-      document.getElementById('lb-title').textContent = `${it.title} · ${it.meta}`;
+      document.getElementById('lb-title').textContent = `${it.title} · ${meta}`;
       document.getElementById('lb-dl').href = url;
       lb.classList.add('open');
     };
@@ -1411,8 +1542,8 @@ window.__henau_rebuildGallery(null);
 
 // Wire controls
 document.getElementById('btn-toggle-panel').onclick = () => document.getElementById('panel').classList.toggle('collapsed');
-document.getElementById('btn-gallery').onclick = () => document.getElementById('gallery').classList.add('open');
-document.getElementById('btn-close-gallery').onclick = () => document.getElementById('gallery').classList.remove('open');
+document.getElementById('btn-gallery').onclick = () => { markActive(); document.getElementById('gallery').classList.add('open'); };
+document.getElementById('btn-close-gallery').onclick = () => { markActive(); document.getElementById('gallery').classList.remove('open'); };
 document.getElementById('lb-close').onclick = () => lb.classList.remove('open');
 lb.onclick = (e) => { if (e.target === lb) lb.classList.remove('open'); };
 
@@ -1429,6 +1560,7 @@ document.querySelectorAll('#weather-grid .chip').forEach((c) => { c.onclick = ()
 
 for (const [id, key, labelId] of [['rng-wet', 'wet', 'val-wet'], ['rng-rain', 'rain', 'val-rain'], ['rng-fog', 'fog', 'val-fog']]) {
   document.getElementById(id).oninput = (e) => {
+    markActive();
     state[key] = Number(e.target.value);
     document.getElementById(labelId).textContent = `${Math.round(state[key] * 100)}%`;
     updateEnvironment(false);
@@ -1436,6 +1568,7 @@ for (const [id, key, labelId] of [['rng-wet', 'wet', 'val-wet'], ['rng-rain', 'r
 }
 
 document.getElementById('btn-tour').onclick = () => {
+  markActive();
   state.touring = !state.touring;
   camAnim = null;
   document.getElementById('btn-tour').classList.toggle('active', state.touring);
@@ -1443,16 +1576,18 @@ document.getElementById('btn-tour').onclick = () => {
 };
 
 document.getElementById('btn-shot').onclick = () => {
+  markActive();
   composer.render();
   const a = document.createElement('a');
   a.href = renderer.domElement.toDataURL('image/png');
-  a.download = `henau_${window.__henau_ver || 'v4'}_${state.preset}_${formatTime(state.hour).replace(':', '')}.png`;
+  a.download = `henau_${window.__henau_ver || 'v6'}_${state.preset}_${formatTime(state.hour).replace(':', '')}.png`;
   a.click();
   toast('已导出当前画面 PNG 截图');
 };
 
 let mediaRec = null, recChunks = [];
 document.getElementById('btn-rec').onclick = () => {
+  markActive();
   const btn = document.getElementById('btn-rec');
   if (state.recording && mediaRec) {
     mediaRec.stop();
@@ -1468,7 +1603,7 @@ document.getElementById('btn-rec').onclick = () => {
       const blob = new Blob(recChunks, { type: mime });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url; a.download = `henau_${window.__henau_ver || 'v4'}_${state.preset}.webm`; a.click();
+      a.href = url; a.download = `henau_${window.__henau_ver || 'v6'}_${state.preset}.webm`; a.click();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
       state.recording = false;
       btn.classList.remove('recording');
@@ -1498,18 +1633,19 @@ window.addEventListener('resize', () => {
   composer.setSize(w, h);
   bloomPass.setSize(w, h);
   reflDirty = true;
+  markActive();
 });
 
 // Debug/QA handle
 window.__henau = {
   isReady: () => state.ready,
-  stats: () => ({ drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, reflectors: planarReflectors.length }),
+  stats: () => ({ drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, reflectors: planarReflectors.length, isSoftwareGPU }),
   setPreset: (id, instant = true) => applyPreset(id, instant),
   setTime: (h) => setTime(h),
   setWeather: (wt) => setWeather(wt),
   setPanel: (open) => document.getElementById('panel').classList.toggle('collapsed', !open),
-  openGallery: () => document.getElementById('gallery').classList.add('open'),
-  closeGallery: () => document.getElementById('gallery').classList.remove('open'),
+  openGallery: () => { markActive(); document.getElementById('gallery').classList.add('open'); },
+  closeGallery: () => { markActive(); document.getElementById('gallery').classList.remove('open'); },
 };
 
 // Render loop
@@ -1532,6 +1668,12 @@ function animate() {
     controls.target.copy(tourTgtCurve.getPointAt(state.tourT));
   }
   controls.update();
+
+  const camSig = `${camera.position.x.toFixed(2)},${camera.position.y.toFixed(2)},${camera.position.z.toFixed(2)},${controls.target.x.toFixed(2)},${controls.target.y.toFixed(2)},${controls.target.z.toFixed(2)},${camera.fov.toFixed(1)}`;
+  if (isSoftwareGPU && state.ready && !camAnim && !state.touring && !state.recording && state.rain < 0.02 && !reflDirty && camSig === lastCamSig && (performance.now() - lastActiveTime > 1800)) {
+    if (elapsed - lastIdleRender < 0.5) return;
+    lastIdleRender = elapsed;
+  }
 
   // Animate water, puddles & precipitation
   for (const wm of waterMaterials) wm.uniforms.uTime.value = elapsed;
@@ -1556,7 +1698,6 @@ function animate() {
   const galOpen = document.getElementById('gallery').classList.contains('open');
   if (!galOpen) {
     if (state.ready) {
-      const camSig = `${camera.position.x.toFixed(2)},${camera.position.y.toFixed(2)},${camera.position.z.toFixed(2)},${controls.target.x.toFixed(2)},${controls.target.y.toFixed(2)},${controls.target.z.toFixed(2)},${camera.fov.toFixed(1)}`;
       if (reflDirty || camSig !== lastCamSig) {
         renderPlanarReflection();
         reflDirty = false;

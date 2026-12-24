@@ -573,6 +573,481 @@ def gen_retail_strip(out_dir):
     em.save(os.path.join(out_dir, "canteen_retail_strip_em.png"))
 
 
+def _tileable_blur(img, radius):
+    """Apply Gaussian blur with periodic edge wrapping so tiles remain seamless."""
+    if radius <= 0:
+        return img
+    w, h = img.size
+    pad = min(max(2, int(math.ceil(radius * 3))), w, h)
+    canvas = Image.new(img.mode, (w + pad * 2, h + pad * 2))
+    canvas.paste(img, (pad, pad))
+    canvas.paste(img.crop((w - pad, 0, w, h)), (0, pad))
+    canvas.paste(img.crop((0, 0, pad, h)), (pad + w, pad))
+    canvas.paste(img.crop((0, h - pad, w, h)), (pad, 0))
+    canvas.paste(img.crop((0, 0, w, pad)), (pad, pad + h))
+    canvas.paste(img.crop((w - pad, h - pad, w, h)), (0, 0))
+    canvas.paste(img.crop((0, h - pad, pad, h)), (pad + w, 0))
+    canvas.paste(img.crop((w - pad, 0, w, pad)), (0, pad + h))
+    canvas.paste(img.crop((0, 0, pad, pad)), (pad + w, pad + h))
+    return canvas.filter(ImageFilter.GaussianBlur(radius)).crop((pad, pad, pad + w, pad + h))
+
+
+def _remap_l(img, lo, hi):
+    """Linearly remap an L-mode image from [0, 255] into [lo, hi]."""
+    span = hi - lo
+    return img.point([int(round(lo + span * (i / 255.0))) for i in range(256)])
+
+
+def _clamp_l(img, lo, hi):
+    """Clamp an L-mode image into [lo, hi] without compressing existing contrast."""
+    return img.point([max(lo, min(hi, i)) for i in range(256)])
+
+
+def _wrap_offsets(x_min, y_min, x_max, y_max, size):
+    """Return minimal toroidal (ox, oy) offsets needed to wrap a shape across tile edges."""
+    xs = [0]
+    if x_min < 0:
+        xs.append(size)
+    if x_max >= size:
+        xs.append(-size)
+    ys = [0]
+    if y_min < 0:
+        ys.append(size)
+    if y_max >= size:
+        ys.append(-size)
+    return [(ox, oy) for ox in xs for oy in ys]
+
+
+def gen_turf_grass(out_dir, size):
+    """Seamless manicured campus emerald/olive turf with subtle mowing bands and directional micro-blades."""
+    macro = make_fbm(size, ((28, 0.52), (12, 0.30), (4, 0.18)), seed=801)
+    fine = make_fbm(size, ((6, 0.42), (2.5, 0.34), (1.4, 0.24)), seed=802)
+    thatch = make_tileable_noise(size, 1.6, seed=803)
+
+    # Multi-hue base lawn blend: rich deep emerald shadowed turf to warm olive-emerald sunlit patches
+    base_macro = apply_tint(macro, (36, 68, 25), (72, 118, 39))
+    base_fine = apply_tint(fine, (28, 56, 20), (88, 138, 46))
+    albedo = Image.blend(base_macro, base_fine, 0.48)
+
+    # Subtle organic mowing bands (2 full cycles = 4 stripes per tile, strictly periodic)
+    mow_vals = [0] * size
+    mow_dir = [0.0] * size
+    for x in range(size):
+        wave = math.cos(2.0 * math.pi * 2.0 * x / size)
+        mow_dir[x] = wave
+        mow_vals[x] = int(round(128 + 127 * wave))
+    mow_row = Image.new("L", (size, 1))
+    mow_row.putdata(mow_vals)
+    mow_mask = mow_row.resize((size, size), Image.Resampling.NEAREST)
+    # Soften stripe contrast organically using macro fBm so it reads natural from aerial and close-up
+    mow_warm = apply_tint(macro, (62, 108, 34), (96, 148, 52))
+    mow_cool = apply_tint(macro, (30, 68, 27), (58, 108, 40))
+    mow_layer = Image.composite(mow_warm, mow_cool, mow_mask)
+    albedo = Image.blend(albedo, mow_layer, 0.22)
+
+    # Deep dark thatch crevices in bump and roughness before laying individual blades
+    rough = _remap_l(Image.blend(macro, thatch, 0.45), 206, 235)
+    bump = _remap_l(Image.blend(fine, thatch, 0.55), 32, 118)
+
+    d_alb = ImageDraw.Draw(albedo)
+    d_rgh = ImageDraw.Draw(rough)
+    d_bmp = ImageDraw.Draw(bump)
+    macro_px = macro.load()
+
+    rng = random.Random(804)
+    scale = size / 1024.0
+    blade_count = int(26000 * (scale ** 1.65))
+    # 3 layered passes: deep shaded under-blades, rich mid emerald blades, crisp sunlit tip blades
+    passes = [
+        (int(blade_count * 0.42), 0.72, 1.05, ((24, 52, 18), (48, 86, 28)), (214, 235), (64, 138)),
+        (int(blade_count * 0.38), 0.85, 1.25, ((44, 88, 28), (78, 128, 40)), (198, 222), (126, 198)),
+        (int(blade_count * 0.20), 0.80, 1.30, ((72, 124, 38), (118, 162, 56)), (184, 208), (182, 246)),
+    ]
+    base_len_lo = max(4.0, 5.5 * scale)
+    base_len_hi = max(8.0, 14.0 * scale)
+    w_thin = max(1, int(round(1.0 * scale)))
+    w_thick = max(1, int(round(1.8 * scale)))
+
+    for count, len_lo_m, len_hi_m, (col_lo, col_hi), (r_lo, r_hi), (b_lo, b_hi) in passes:
+        for _ in range(count):
+            x0 = rng.uniform(0.0, size)
+            y0 = rng.uniform(0.0, size)
+            ix = int(x0) % size
+            iy = int(y0) % size
+            # Subtle directional mow lean + wind swirl noise
+            lean = mow_dir[ix] * 0.55 + rng.uniform(-0.85, 0.85)
+            ang = -math.pi * 0.5 + lean * 0.82
+            length = rng.uniform(base_len_lo * len_lo_m, base_len_hi * len_hi_m)
+            x1 = x0 + math.cos(ang) * length
+            y1 = y0 + math.sin(ang) * length
+            xm = (x0 + x1) * 0.5 + rng.uniform(-1.5, 1.5) * scale
+            ym = (y0 + y1) * 0.5
+            # Couple blade tone gently to macro patch brightness
+            mv = macro_px[ix, iy] / 255.0
+            t = max(0.0, min(1.0, 0.55 * rng.random() + 0.45 * mv))
+            if rng.random() < 0.024:
+                # Sparse dry olive/straw thatch micro-blade for photorealism
+                col = (rng.randint(108, 134), rng.randint(114, 136), rng.randint(52, 68))
+                rv = rng.randint(218, 235)
+                bv = rng.randint(110, 175)
+            else:
+                col = (
+                    int(col_lo[0] + (col_hi[0] - col_lo[0]) * t),
+                    int(col_lo[1] + (col_hi[1] - col_lo[1]) * t),
+                    int(col_lo[2] + (col_hi[2] - col_lo[2]) * t),
+                )
+                rv = int(r_hi - (r_hi - r_lo) * t)
+                bv = int(b_lo + (b_hi - b_lo) * t)
+            bw = w_thick if rng.random() < 0.32 else w_thin
+            pad = 0.0 if bw == 1 else (bw - 1) * 0.5
+            x_min, x_max = min(x0, xm, x1) - pad, max(x0, xm, x1) + pad
+            y_min, y_max = min(y0, ym, y1) - pad, max(y0, ym, y1) + pad
+            for ox, oy in _wrap_offsets(x_min, y_min, x_max, y_max, size):
+                pts = [(x0 + ox, y0 + oy), (xm + ox, ym + oy), (x1 + ox, y1 + oy)]
+                d_alb.line(pts, fill=col, width=bw)
+                d_rgh.line(pts, fill=rv, width=bw)
+                d_bmp.line(pts, fill=bv, width=bw)
+
+    # Subtle micro-relief polish while keeping crisp blades & full roughness range (0.72..0.92 -> 184..235)
+    bump = _tileable_blur(bump, 0.38)
+    rough = _clamp_l(_tileable_blur(rough, 0.30), 184, 235)
+    albedo.save(os.path.join(out_dir, "turf_grass_albedo.png"))
+    rough.save(os.path.join(out_dir, "turf_grass_rough.png"))
+    bump.save(os.path.join(out_dir, "turf_grass_bump.png"))
+
+
+def gen_paver_brick(out_dir, size):
+    """Seamless warm pale-ochre/sandstone running-bond permeable campus walkway pavers (16x8, 2:1)."""
+    stone_fbm = make_fbm(size, ((18, 0.44), (7, 0.32), (2.2, 0.24)), seed=821)
+    pore_noise = make_tileable_noise(size, 1.4, seed=822)
+    speckle = make_tileable_noise(size, 1.0, seed=823)
+    mortar_fbm = make_fbm(size, ((10, 0.50), (3.5, 0.30), (1.5, 0.20)), seed=824)
+
+    # Recessed sandy-taupe mortar joint bed (filled edge-to-edge so joints wrap identically)
+    albedo = apply_tint(mortar_fbm, (84, 76, 65), (124, 114, 98))
+    rough = _remap_l(mortar_fbm, 210, 224)  # 0.82..0.88 dry gritty sand joint
+    bump = _remap_l(Image.blend(mortar_fbm, speckle, 0.35), 28, 72)
+
+    # Subtle mossy-dust hint in rare mortar patches
+    moss_mask = make_fbm(size, ((16, 0.65), (5, 0.35)), seed=825).point(
+        lambda v: 0 if v < 152 else min(255, int((v - 152) * 2.2))
+    )
+    moss_tint = apply_tint(mortar_fbm, (68, 74, 48), (94, 98, 64))
+    albedo = Image.composite(Image.blend(albedo, moss_tint, 0.42), albedo, moss_mask)
+
+    # Prepare full-tile permeable sandstone mineral texture to crop per brick (preserves seamless grain)
+    brick_grain = Image.blend(stone_fbm, pore_noise, 0.34)
+    brick_tex_base = apply_tint(brick_grain, (166, 146, 118), (212, 192, 160))
+    # Darken fine sand pores slightly (characteristic of Chinese campus permeable pavers)
+    pore_pits = speckle.point(lambda v: 255 if v < 36 else 0)
+    pore_dark = apply_tint(brick_grain, (112, 96, 76), (146, 128, 102))
+    brick_tex_base = Image.composite(pore_dark, brick_tex_base, pore_pits)
+
+    bump_tex_grain = _remap_l(Image.blend(stone_fbm, pore_noise, 0.48), 182, 232)
+    bump_pit_img = Image.new("L", (size, size), 118)
+    bump_tex_grain = Image.composite(bump_pit_img, bump_tex_grain, pore_pits)
+    rough_tex_grain = _remap_l(Image.blend(stone_fbm, pore_noise, 0.38), 148, 214)
+
+    rows, cols = 16, 8
+    row_y = [int(round(r * size / rows)) for r in range(rows + 1)]
+    col_x = [int(round(c * size / cols)) for c in range(cols + 1)]
+    joint_w = max(2, int(round(size / 256.0)))
+    half_jw = max(1, joint_w // 2)
+    bevel_w = max(2, int(round(size / 170.0)))
+
+    rng = random.Random(826)
+    # Classic warm pale-ochre / sandstone / buff mineral palette variation per brick
+    palettes = [
+        (198, 178, 146),  # pale warm sandstone
+        (190, 164, 128),  # warm ochre buff
+        (206, 188, 158),  # light cream limestone-ochre
+        (182, 158, 128),  # dusty honey tan
+        (192, 162, 132),  # soft muted terracotta-sand
+        (178, 162, 136),  # cool khaki sandstone
+    ]
+
+    for r in range(rows):
+        y0 = row_y[r]
+        y1 = row_y[r + 1]
+        by0 = y0 + half_jw
+        by1 = y1 - (joint_w - half_jw)
+        bh = by1 - by0
+        if bh <= 4:
+            continue
+        x_off = (size // (cols * 2)) if (r % 2 == 1) else 0
+
+        for c in range(cols):
+            x0 = col_x[c] + x_off
+            x1 = col_x[c + 1] + x_off
+            bx0 = x0 + half_jw
+            bx1 = x1 - (joint_w - half_jw)
+            bw = bx1 - bx0
+            if bw <= 4:
+                continue
+
+            # Deterministic per-brick color, height, roughness, and bevel computed ONCE
+            # so wrapped halves at x=0 / x=size match identically!
+            base_col = rng.choice(palettes)
+            dv = rng.randint(-12, 12)
+            dr = rng.randint(-5, 7)
+            db = rng.randint(-7, 5)
+            tint_col = (
+                max(118, min(232, base_col[0] + dv + dr)),
+                max(108, min(222, base_col[1] + dv)),
+                max(88, min(204, base_col[2] + dv + db)),
+            )
+            height_off = rng.randint(-16, 14)
+            rough_off = rng.randint(-18, 22)
+
+            # Sample mineral grain patch safely wrapped into [0, size)
+            sx0 = bx0 % size
+            sy0 = by0 % size
+            patch_alb = Image.new("RGB", (bw, bh))
+            patch_rgh = Image.new("L", (bw, bh))
+            patch_bmp = Image.new("L", (bw, bh))
+            w_first = min(bw, size - sx0)
+            patch_alb.paste(brick_tex_base.crop((sx0, sy0, sx0 + w_first, sy0 + bh)), (0, 0))
+            patch_rgh.paste(rough_tex_grain.crop((sx0, sy0, sx0 + w_first, sy0 + bh)), (0, 0))
+            patch_bmp.paste(bump_tex_grain.crop((sx0, sy0, sx0 + w_first, sy0 + bh)), (0, 0))
+            if w_first < bw:
+                w_rem = bw - w_first
+                patch_alb.paste(brick_tex_base.crop((0, sy0, w_rem, sy0 + bh)), (w_first, 0))
+                patch_rgh.paste(rough_tex_grain.crop((0, sy0, w_rem, sy0 + bh)), (w_first, 0))
+                patch_bmp.paste(bump_tex_grain.crop((0, sy0, w_rem, sy0 + bh)), (w_first, 0))
+
+            # Blend per-brick warm mineral tone
+            tint_img = Image.new("RGB", (bw, bh), tint_col)
+            patch_alb = Image.blend(patch_alb, tint_img, 0.56)
+
+            # Apply per-brick height & roughness shift cleanly
+            patch_bmp = patch_bmp.point([max(120, min(244, i + height_off)) for i in range(256)])
+            patch_rgh = patch_rgh.point([max(148, min(216, i + rough_off)) for i in range(256)])
+
+            # Chamfered paver bevel profile (outer recessed chamfer -> crisp sandstone shoulder)
+            bevel_mask = Image.new("L", (bw, bh), 255)
+            d_bm = ImageDraw.Draw(bevel_mask)
+            d_pa = ImageDraw.Draw(patch_alb)
+            d_pr = ImageDraw.Draw(patch_rgh)
+            d_pb = ImageDraw.Draw(patch_bmp)
+            rad = max(2, min(6, bevel_w))
+            d_bm.rectangle([0, 0, bw - 1, bh - 1], fill=0)
+            d_bm.rounded_rectangle([0, 0, bw - 1, bh - 1], radius=rad, fill=255)
+            for step in range(bevel_w):
+                f = (step + 1) / float(bevel_w + 1)
+                inset = step
+                if bw - 2 * inset <= 2 or bh - 2 * inset <= 2:
+                    break
+                # Subtle edge darkening on albedo chamfer so joints read crisp
+                edge_col = (
+                    int(tint_col[0] * (0.81 + 0.14 * f)),
+                    int(tint_col[1] * (0.80 + 0.14 * f)),
+                    int(tint_col[2] * (0.78 + 0.14 * f)),
+                )
+                d_pa.rounded_rectangle(
+                    [inset, inset, bw - 1 - inset, bh - 1 - inset],
+                    radius=max(1, rad - step // 2),
+                    outline=edge_col,
+                    width=1,
+                )
+                d_pb.rounded_rectangle(
+                    [inset, inset, bw - 1 - inset, bh - 1 - inset],
+                    radius=max(1, rad - step // 2),
+                    outline=int(88 + 102 * f + height_off * 0.4),
+                    width=1,
+                )
+                d_pr.rounded_rectangle(
+                    [inset, inset, bw - 1 - inset, bh - 1 - inset],
+                    radius=max(1, rad - step // 2),
+                    outline=int(218 - 32 * f),
+                    width=1,
+                )
+
+            # Paste with exact horizontal & vertical wrapping
+            for ox, oy in _wrap_offsets(bx0, by0, bx1 - 1, by1 - 1, size):
+                px = bx0 + ox
+                py = by0 + oy
+                if px + bw <= 0 or px >= size or py + bh <= 0 or py >= size:
+                    continue
+                cx0 = max(0, px)
+                cy0 = max(0, py)
+                cx1 = min(size, px + bw)
+                cy1 = min(size, py + bh)
+                src = (cx0 - px, cy0 - py, cx1 - px, cy1 - py)
+                bm_crop = bevel_mask.crop(src)
+                albedo.paste(patch_alb.crop(src), (cx0, cy0), bm_crop)
+                rough.paste(patch_rgh.crop(src), (cx0, cy0), bm_crop)
+                bump.paste(patch_bmp.crop(src), (cx0, cy0), bm_crop)
+
+    # Fine seamless mineral grain polish + exact stone roughness clamp (0.58..0.88 -> 148..224)
+    bump = _tileable_blur(Image.blend(bump, pore_noise, 0.08), 0.42)
+    rough = _clamp_l(rough, 148, 224)
+    albedo.save(os.path.join(out_dir, "paver_brick_albedo.png"))
+    rough.save(os.path.join(out_dir, "paver_brick_rough.png"))
+    bump.save(os.path.join(out_dir, "paver_brick_bump.png"))
+
+
+def _fallen_leaf_poly(cx, cy, ang, length, width):
+    """Build pointed elliptical fallen-leaf polygon and midrib endpoint."""
+    ca, sa = math.cos(ang), math.sin(ang)
+    nx, ny = -sa, ca
+    pts = []
+    steps = 6
+    for i in range(steps + 1):
+        t = i / steps
+        w = width * 0.5 * math.sin(t * math.pi) ** 0.85
+        pts.append((cx + ca * length * (t - 0.5) + nx * w, cy + sa * length * (t - 0.5) + ny * w))
+    for i in range(steps, -1, -1):
+        t = i / steps
+        w = width * 0.5 * math.sin(t * math.pi) ** 0.85
+        pts.append((cx + ca * length * (t - 0.5) - nx * w, cy + sa * length * (t - 0.5) - ny * w))
+    p0 = (cx - ca * length * 0.46, cy - sa * length * 0.46)
+    p1 = (cx + ca * length * 0.44, cy + sa * length * 0.44)
+    return pts, p0, p1
+
+
+def gen_forest_mulch(out_dir, size):
+    """Seamless rich organic woodland loam/mulch, dappled moss clusters, bark chips, and fallen leaf litter."""
+    macro = make_fbm(size, ((26, 0.50), (10, 0.30), (3.5, 0.20)), seed=841)
+    crumb = make_fbm(size, ((6, 0.44), (2.4, 0.34), (1.2, 0.22)), seed=842)
+    micro = make_tileable_noise(size, 1.3, seed=843)
+
+    # Damp dark humus to warm earthy brown woodland loam
+    soil_a = apply_tint(macro, (34, 24, 17), (76, 54, 36))
+    soil_b = apply_tint(crumb, (26, 18, 12), (88, 62, 41))
+    albedo = Image.blend(soil_a, soil_b, 0.46)
+    bump = _remap_l(Image.blend(crumb, micro, 0.42), 28, 138)
+    rough = _remap_l(Image.blend(macro, micro, 0.38), 214, 245)
+
+    # Dappled irregular forest moss clusters (~30% organic coverage)
+    moss_raw = make_fbm(size, ((24, 0.58), (9, 0.27), (3.0, 0.15)), seed=844)
+    moss_mask = moss_raw.point(
+        lambda v: 0 if v < 138 else min(230, int(((v - 138) / 72.0) ** 1.3 * 225))
+    )
+    moss_alb = apply_tint(Image.blend(crumb, micro, 0.55), (36, 58, 22), (78, 108, 42))
+    moss_bmp = _remap_l(Image.blend(crumb, micro, 0.65), 118, 206)
+    moss_rgh = _remap_l(micro, 228, 245)
+    albedo = Image.composite(moss_alb, albedo, moss_mask)
+    bump = Image.composite(moss_bmp, bump, moss_mask)
+    rough = Image.composite(moss_rgh, rough, moss_mask)
+
+    d_alb = ImageDraw.Draw(albedo)
+    d_bmp = ImageDraw.Draw(bump)
+    d_rgh = ImageDraw.Draw(rough)
+
+    rng = random.Random(845)
+    scale = size / 1024.0
+
+    # Scattered organic soil clods & bark chips
+    chip_count = int(650 * (scale ** 1.5))
+    for _ in range(chip_count):
+        cx = rng.uniform(0.0, size)
+        cy = rng.uniform(0.0, size)
+        ang = rng.uniform(0.0, 2.0 * math.pi)
+        ln = rng.uniform(6.0, 19.0) * scale
+        wd = rng.uniform(2.5, 7.5) * scale
+        pts, _, _ = _fallen_leaf_poly(cx, cy, ang, ln, wd)
+        col = rng.choice([(46, 32, 22), (62, 42, 28), (78, 52, 34), (38, 28, 19)])
+        bv = rng.randint(105, 168)
+        rv = rng.randint(218, 244)
+        xs = [p[0] for p in pts]
+        ys = [p[1] for p in pts]
+        for ox, oy in _wrap_offsets(min(xs), min(ys), max(xs), max(ys), size):
+            wpts = [(px + ox, py + oy) for px, py in pts]
+            d_alb.polygon(wpts, fill=col)
+            d_bmp.polygon(wpts, fill=bv)
+            d_rgh.polygon(wpts, fill=rv)
+
+    # Slender fallen twigs
+    twig_count = int(110 * (scale ** 1.35))
+    tw_lo = max(1, int(round(1.4 * scale)))
+    tw_hi = max(2, int(round(3.0 * scale)))
+    for _ in range(twig_count):
+        x0 = rng.uniform(0.0, size)
+        y0 = rng.uniform(0.0, size)
+        ang = rng.uniform(0.0, 2.0 * math.pi)
+        ln = rng.uniform(22.0, 62.0) * scale
+        xm = x0 + math.cos(ang + rng.uniform(-0.18, 0.18)) * ln * 0.5
+        ym = y0 + math.sin(ang + rng.uniform(-0.18, 0.18)) * ln * 0.5
+        x1 = x0 + math.cos(ang) * ln
+        y1 = y0 + math.sin(ang) * ln
+        tw = rng.randint(tw_lo, tw_hi)
+        col = rng.choice([(58, 42, 28), (72, 54, 36), (48, 36, 25)])
+        bv = rng.randint(145, 205)
+        rv = rng.randint(220, 242)
+        for ox, oy in _wrap_offsets(min(x0, xm, x1) - tw, min(y0, ym, y1) - tw, max(x0, xm, x1) + tw, max(y0, ym, y1) + tw, size):
+            pts = [(x0 + ox, y0 + oy), (xm + ox, ym + oy), (x1 + ox, y1 + oy)]
+            d_alb.line(pts, fill=col, width=tw)
+            d_bmp.line(pts, fill=bv, width=tw)
+            d_rgh.line(pts, fill=rv, width=tw)
+
+    # Subtle fallen brown, russet, tan & olive leaf-litter micro-relief
+    litter_cluster = make_fbm(size, ((22, 0.60), (8, 0.40)), seed=846)
+    cluster_px = litter_cluster.load()
+    leaf_palette = [
+        (88, 56, 30),   # chestnut brown
+        (108, 70, 38),  # warm dry oak brown
+        (124, 84, 46),  # dry russet tan
+        (68, 78, 36),   # fallen olive leaf
+        (86, 86, 44),   # faded yellow-olive
+        (56, 40, 25),   # damp decomposed brown
+        (128, 94, 48),  # muted ochre accent
+        (64, 54, 29),   # dark forest olive
+        (76, 54, 34),   # weathered leaf humus
+    ]
+    d_alb_rgba = ImageDraw.Draw(albedo, "RGBA")
+    leaf_count = int(1250 * (scale ** 1.5))
+    sh_off = max(1.0, 2.0 * scale)
+    vein_w = max(1, int(round(1.0 * scale)))
+    placed = 0
+    attempts = 0
+    while placed < leaf_count and attempts < leaf_count * 3:
+        attempts += 1
+        cx = rng.uniform(0.0, size)
+        cy = rng.uniform(0.0, size)
+        # Bias leaf placement gently into natural organic drifts & hollows
+        cval = cluster_px[int(cx) % size, int(cy) % size] / 255.0
+        if rng.random() > 0.35 + 0.65 * cval:
+            continue
+        ang = rng.uniform(0.0, 2.0 * math.pi)
+        ln = rng.uniform(7.5, 27.0) * scale
+        wd = ln * rng.uniform(0.38, 0.68)
+        pts, p0, p1 = _fallen_leaf_poly(cx, cy, ang, ln, wd)
+        col = rng.choice(leaf_palette)
+        dv = rng.randint(-12, 12)
+        fill = (
+            max(24, min(196, col[0] + dv)),
+            max(20, min(176, col[1] + dv)),
+            max(14, min(136, col[2] + dv)),
+        )
+        vein = (max(14, fill[0] - 22), max(12, fill[1] - 20), max(10, fill[2] - 16))
+        # Later/top leaves sit higher in bump and slightly drier/less rough than damp loam
+        layer_t = placed / max(1, leaf_count - 1)
+        bv = int(128 + 94 * layer_t + rng.randint(-14, 14))
+        bv = max(102, min(238, bv))
+        rv = int(230 - 26 * layer_t + rng.randint(-8, 10))
+        rv = max(204, min(245, rv))
+        xs = [p[0] for p in pts]
+        ys = [p[1] for p in pts]
+        sh_pts = [(px + sh_off, py + sh_off) for px, py in pts]
+        for ox, oy in _wrap_offsets(min(xs) - sh_off, min(ys) - sh_off, max(xs) + sh_off, max(ys) + sh_off, size):
+            # Soft translucent AO contact shadow underneath leaf so it nestles into mulch/moss
+            d_alb_rgba.polygon([(px + ox, py + oy) for px, py in sh_pts], fill=(16, 11, 7, 105))
+            wpts = [(px + ox, py + oy) for px, py in pts]
+            d_alb.polygon(wpts, fill=fill)
+            d_alb.line([(p0[0] + ox, p0[1] + oy), (p1[0] + ox, p1[1] + oy)], fill=vein, width=vein_w)
+            d_bmp.polygon(wpts, fill=bv)
+            d_bmp.line([(p0[0] + ox, p0[1] + oy), (p1[0] + ox, p1[1] + oy)], fill=min(248, bv + 14), width=vein_w)
+            d_rgh.polygon(wpts, fill=rv)
+        placed += 1
+
+    # Organic micro-noise blend & seamless smoothing, full roughness range 0.80..0.96 -> 204..245
+    bump = _tileable_blur(Image.blend(bump, micro, 0.14), 0.50)
+    rough = _clamp_l(_tileable_blur(rough, 0.35), 204, 245)
+    albedo.save(os.path.join(out_dir, "forest_mulch_albedo.png"))
+    rough.save(os.path.join(out_dir, "forest_mulch_rough.png"))
+    bump.save(os.path.join(out_dir, "forest_mulch_bump.png"))
+
+
 def make_contact_sheet(out_dir, sheet_path):
     """Build 2x2 visual QA contact sheet of key generated PBR/atlas/sign textures."""
     cell = 512
@@ -614,6 +1089,9 @@ def main():
     gen_granite_slabs(args.out_dir, size)
     gen_asphalt(args.out_dir, size)
     gen_dorm_sandstone(args.out_dir, size)
+    gen_turf_grass(args.out_dir, size)
+    gen_paver_brick(args.out_dir, size)
+    gen_forest_mulch(args.out_dir, size)
     gen_leaf_atlas(os.path.join(args.out_dir, "leaf_plane.png"), "plane", 701)
     gen_leaf_atlas(os.path.join(args.out_dir, "leaf_willow.png"), "willow", 702)
     gen_leaf_atlas(os.path.join(args.out_dir, "leaf_pine.png"), "pine", 703)
@@ -622,7 +1100,7 @@ def main():
     gen_retail_strip(args.out_dir)
     if args.contact_sheet:
         make_contact_sheet(args.out_dir, args.contact_sheet)
-    print(f"[PBR] Generated all v5 textures (size={size}) in {args.out_dir}")
+    print(f"[PBR] Generated all v6 textures (size={size}) in {args.out_dir}")
 
 
 if __name__ == "__main__":

@@ -1,28 +1,25 @@
 #!/usr/bin/env python3
 """
-Compile pixel-calibrated OpenStreetMap + Esri World Imagery Z17/Z18 + real photo
-ground-truth data for Henan Agricultural University Longzihu Campus
+Compile pixel-calibrated OpenStreetMap (merged export + wide v6 Overpass) +
+AWS Terrarium Z15 DEM + Esri World Imagery Z17 canopy-extraction reference +
+real photo ground-truth data for Henan Agricultural University Longzihu Campus
 (河南农业大学龙子湖校区) into:
-  1. data/campus_data.json          (v4 full precision for Blender 4.2 Cycles Colab)
+  1. data/campus_data.json          (v6 full precision for Blender 4.2 Cycles Colab)
   2. web-studio/campus_compact.json (compact summary)
 
-v4 upgrades over v3:
-- Decomposes East Dormitories (9 U/E courtyards: 桃李/桂花/青梅北/紫竹/青梅南/牡丹/海棠/玉兰/兰亭)
-  into explicit non-overlapping rectangular wings + 9 gatehouses + courtyard gardens
-  (eliminates solid bounding-box fill!).
-- Structured Canteen 1 (L-shape), Canteen 2, East Bathhouse & Logistics Annex.
-- Recovers ALL 73 in-campus OSM vehicular/service roads with 4-tier classification
-  (arterial, campus_main, campus_lane, parking_aisle) + curbs/sidewalks metadata.
-- Dedicated pale-stone pedestrian footways & park trail network (OSM footway/path,
-  Central Axis twin promenades, Central Park winding trails + circular square,
-  Mirror Lake promenade, Blue Canal walks, South Lake loop, Cultural Hill ridge trails,
-  and East Dorm courtyard paths).
-- Explicit parkingLots (Yinglin East, East Dorm, western OSM parking) + hedges.
-- Rounded-end 400m stadium oval + grandstand, 8 red/teal tennis courts, mini-soccer
-  pitch, and 4 blue basketball courts.
-- Real satellite-canopy-extracted + double-avenue-ordered tree layout (~2,100 trees).
+v6 upgrades over v5:
+- Embeds real bare-earth smoothed AWS Terrarium Z15 DEM (96x88 grid, datum 83.5m ASL).
+- Merges wide Overpass bbox (4,760+ nodes, 573+ ways), expanding context buildings &
+  roads to X=[-1420,+920], Y=[-1000,+1000] (Longzihu Wisdom Island 17-31F skyline).
+- Adds Jialu Branch River (贾鲁支河/魏河, ~52m clean CCW ribbon) and East Pond.
+- Adds elevated viaducts (东四环, 北三环东延, 京港澳高速, 明理路, river bridges).
+- Recovers all OSM amenity=parking lots inside [-600..600, -500..620].
+- Detects arterial & campus_main road intersections with crosswalk metadata.
+- Adds groundParcels (buildingAprons, avenueMedians, parkMounds, restPads,
+  westCourtyards, nwCourtyard), enriched culturalHill, and perimeterFences.
 """
 import argparse
+from collections import Counter
 import json
 import math
 import os
@@ -36,6 +33,8 @@ except ImportError:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.dirname(BASE_DIR)
 RAW_PATH = os.path.join(BASE_DIR, "raw", "export.json")
+RAW_WIDE_PATH = os.path.join(BASE_DIR, "raw", "overpass_v6_wide.json")
+DEM_PATH = os.path.join(BASE_DIR, "elevation_dem.json")
 OUT_FULL = os.path.join(BASE_DIR, "campus_data.json")
 OUT_COMPACT = os.path.join(PROJECT_DIR, "web-studio", "campus_compact.json")
 
@@ -192,24 +191,212 @@ def offset_closed_ring(poly, dist_m):
     return out
 
 
+def clip_segment_rect(ax, ay, bx, by, xmin, xmax, ymin, ymax):
+    """Liang-Barsky segment clipping against axis-aligned rectangle."""
+    dx = bx - ax
+    dy = by - ay
+    t0, t1 = 0.0, 1.0
+    for p, q in (
+        (-dx, ax - xmin),
+        (dx, xmax - ax),
+        (-dy, ay - ymin),
+        (dy, ymax - ay),
+    ):
+        if abs(p) < 1e-12:
+            if q < 0.0:
+                return None
+        else:
+            r = q / p
+            if p < 0.0:
+                if r > t1:
+                    return None
+                if r > t0:
+                    t0 = r
+            else:
+                if r < t0:
+                    return None
+                if r < t1:
+                    t1 = r
+    return (ax + t0 * dx, ay + t0 * dy), (ax + t1 * dx, ay + t1 * dy)
+
+
+def clip_polyline_rect(pts, xmin, xmax, ymin, ymax):
+    """Clip a polyline to rect, returning a list of contiguous clipped polylines."""
+    if len(pts) < 2:
+        return []
+    chains = []
+    cur = []
+    for i in range(len(pts) - 1):
+        res = clip_segment_rect(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], xmin, xmax, ymin, ymax)
+        if res is None:
+            if len(cur) >= 2:
+                chains.append(cur)
+            cur = []
+        else:
+            p0, p1 = res
+            if not cur:
+                cur = [[p0[0], p0[1]], [p1[0], p1[1]]]
+            elif math.hypot(p0[0] - cur[-1][0], p0[1] - cur[-1][1]) < 0.25:
+                if math.hypot(p1[0] - cur[-1][0], p1[1] - cur[-1][1]) > 0.25:
+                    cur.append([p1[0], p1[1]])
+            else:
+                if len(cur) >= 2:
+                    chains.append(cur)
+                cur = [[p0[0], p0[1]], [p1[0], p1[1]]]
+    if len(cur) >= 2:
+        chains.append(cur)
+    return chains
+
+
+def _orient(a, b, c):
+    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+
+def seg_seg_intersection(a, b, c, d):
+    """Return intersection point [x, y] if segments ab and cd properly intersect or touch."""
+    d1 = _orient(c, d, a)
+    d2 = _orient(c, d, b)
+    d3 = _orient(a, b, c)
+    d4 = _orient(a, b, d)
+    if ((d1 > 0 and d2 < 0) or (d1 < 0 and d2 > 0)) and ((d3 > 0 and d4 < 0) or (d3 < 0 and d4 > 0)):
+        denom = (a[0] - b[0]) * (c[1] - d[1]) - (a[1] - b[1]) * (c[0] - d[0])
+        if abs(denom) > 1e-9:
+            t = ((a[0] - c[0]) * (c[1] - d[1]) - (a[1] - c[1]) * (c[0] - d[0])) / denom
+            return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]
+    return None
+
+
+def is_simple_polygon(poly):
+    """Check closed ring (without repeated final vertex) has no non-adjacent edge intersections."""
+    n = len(poly)
+    if n < 3:
+        return False
+    for i in range(n):
+        a, b = poly[i], poly[(i + 1) % n]
+        for j in range(i + 2, n):
+            if i == 0 and j == n - 1:
+                continue
+            c, d = poly[j], poly[(j + 1) % n]
+            if seg_seg_intersection(a, b, c, d) is not None:
+                return False
+    return True
+
+
+def make_river_ribbon(centerline, half_width=26.0):
+    """Build a clean CCW polygon ribbon of width ~2*half_width along a polyline."""
+    pts = [list(p) for p in centerline]
+    n = len(pts)
+    if n < 2:
+        return []
+    left, right = [], []
+    for i in range(n):
+        if i == 0:
+            dx, dy = pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]
+            l = math.hypot(dx, dy) or 1.0
+            nx, ny = -dy / l, dx / l
+            scale = 1.0
+        elif i == n - 1:
+            dx, dy = pts[-1][0] - pts[-2][0], pts[-1][1] - pts[-2][1]
+            l = math.hypot(dx, dy) or 1.0
+            nx, ny = -dy / l, dx / l
+            scale = 1.0
+        else:
+            dx1, dy1 = pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]
+            dx2, dy2 = pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]
+            l1 = math.hypot(dx1, dy1) or 1.0
+            l2 = math.hypot(dx2, dy2) or 1.0
+            n1x, n1y = -dy1 / l1, dx1 / l1
+            n2x, n2y = -dy2 / l2, dx2 / l2
+            mx, my = n1x + n2x, n1y + n2y
+            ml = math.hypot(mx, my) or 1.0
+            nx, ny = mx / ml, my / ml
+            dot = max(0.45, nx * n1x + ny * n1y)
+            scale = 1.0 / dot
+        left.append([pts[i][0] + nx * half_width * scale, pts[i][1] + ny * half_width * scale])
+        right.append([pts[i][0] - nx * half_width * scale, pts[i][1] - ny * half_width * scale])
+    return clean_ring(left + list(reversed(right)))
+
+
+def parse_float_tag(val, default=None):
+    if val is None:
+        return default
+    s = str(val).strip().lower().replace("m", "").replace("meters", "").strip()
+    try:
+        return float(s)
+    except ValueError:
+        return default
+
+
+def parse_int_tag(val, default=None):
+    if val is None:
+        return default
+    try:
+        return int(float(str(val).strip()))
+    except ValueError:
+        return default
+
+
+def rects_overlap(a, b, pad=0.0):
+    return not (a[2] + pad <= b[0] or b[2] + pad <= a[0] or a[3] + pad <= b[1] or b[3] + pad <= a[1])
+
+
+def load_merged_osm(base_path, wide_path):
+    """Merge export.json and overpass_v6_wide.json, preferring richer tag sets on conflict."""
+    nodes = {}
+    ways = {}
+    sources_used = []
+    for path in (base_path, wide_path):
+        if not os.path.exists(path):
+            continue
+        sources_used.append(os.path.basename(path))
+        with open(path, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        for el in raw.get("elements", []):
+            t = el.get("type")
+            if t == "node":
+                nodes[el["id"]] = (el["lat"], el["lon"])
+            elif t == "way":
+                wid = el["id"]
+                if wid not in ways:
+                    ways[wid] = el
+                else:
+                    old_tags = ways[wid].get("tags", {})
+                    new_tags = el.get("tags", {})
+                    if len(new_tags) > len(old_tags) or (len(new_tags) == len(old_tags) and path == wide_path):
+                        merged_tags = dict(old_tags)
+                        merged_tags.update(new_tags)
+                        w_copy = dict(el)
+                        w_copy["tags"] = merged_tags
+                        if len(el.get("nodes", [])) < len(ways[wid].get("nodes", [])):
+                            w_copy["nodes"] = ways[wid]["nodes"]
+                        ways[wid] = w_copy
+                    else:
+                        merged_tags = dict(new_tags)
+                        merged_tags.update(old_tags)
+                        ways[wid]["tags"] = merged_tags
+    return nodes, ways, sources_used
+
+
 def main():
-    ap = argparse.ArgumentParser(description="Build HENAU Longzihu v5 campus_data.json (A100 Cinema)")
-    ap.add_argument("--sat_image", default="/tmp/sat_v5_ref.jpg")
-    ap.add_argument("--sat_meta", default="/tmp/sat_v5_ref.json")
+    ap = argparse.ArgumentParser(description="Build HENAU Longzihu v6 campus_data.json (DEM + Wide OSM)")
+    ap.add_argument("--sat_image", default="/tmp/sat_v6_ref.jpg")
+    ap.add_argument("--sat_meta", default="/tmp/sat_v6_ref.json")
     ap.add_argument("--max_trees", type=int, default=3600)
     args = ap.parse_args()
 
-    with open(RAW_PATH, "r", encoding="utf-8") as f:
-        raw = json.load(f)
+    nodes, ways, osm_sources = load_merged_osm(RAW_PATH, RAW_WIDE_PATH)
+    print(f"[v6] Merged OSM ({', '.join(osm_sources)}): {len(nodes)} nodes, {len(ways)} ways")
 
-    nodes = {}
-    ways = {}
-    for el in raw["elements"]:
-        t = el["type"]
-        if t == "node":
-            nodes[el["id"]] = (el["lat"], el["lon"])
-        elif t == "way":
-            ways[el["id"]] = el
+    elevation_grid = None
+    if os.path.exists(DEM_PATH):
+        with open(DEM_PATH, "r", encoding="utf-8") as f:
+            elevation_grid = json.load(f)
+        print(
+            f"[v6] Loaded DEM {elevation_grid['nx']}x{elevation_grid['ny']} "
+            f"datum={elevation_grid['datumAsl']}m ASL"
+        )
+    else:
+        print(f"[v6] WARNING: {DEM_PATH} missing; elevationGrid will be null")
 
     def way_pts(wid):
         w = ways.get(wid)
@@ -263,11 +450,12 @@ def main():
         in_campus = pip(cx, cy, campus_poly)
 
         if not in_campus:
-            if not (-1120 <= cx <= 680 and -660 <= cy <= 700):
+            if not (-1420.0 <= cx <= 920.0 and -1000.0 <= cy <= 1000.0):
                 continue
             if (x1 - x0) * (y1 - y0) < 120:
                 continue
 
+        ele_val = parse_float_tag(tags.get("ele"))
         if wid in HERO_MAP:
             name, style, levels, height, has_dome, facing = HERO_MAP[wid]
         elif wid in DORM_COURTYARDS:
@@ -283,22 +471,27 @@ def main():
                 height = round(levels * 3.05, 1)
                 style, has_dome, facing = "living_block", False, "south"
             else:
-                levels = int(tags.get("building:levels", 4) or 4)
-                height = float(tags.get("height", levels * 3.5) or levels * 3.5)
+                levels = parse_int_tag(tags.get("building:levels"), 4)
+                height = parse_float_tag(tags.get("height"), levels * 3.5)
                 style, has_dome, facing = "academic_misc", False, "south"
         else:
             name = tags.get("name", "")
-            lvl_raw = tags.get("building:levels")
-            h_raw = tags.get("height")
-            levels = int(lvl_raw) if (lvl_raw and str(lvl_raw).isdigit()) else 6
-            height = float(h_raw) if (h_raw and str(h_raw).replace(".", "", 1).isdigit()) else levels * 3.2
-            if height > 85:
-                height = 85.0
-            style = "context_tower" if height >= 28 else "context_block"
+            lvl_parsed = parse_int_tag(tags.get("building:levels"))
+            h_parsed = parse_float_tag(tags.get("height"))
+            if h_parsed is not None and lvl_parsed is None:
+                levels = max(1, int(round(h_parsed / 3.2)))
+            else:
+                levels = lvl_parsed if lvl_parsed is not None else 6
+            height = h_parsed if h_parsed is not None else levels * 3.2
+            if height > 110.0:
+                height = 110.0
+            elif height < 4.0:
+                height = 4.0
+            style = "context_tower" if height >= 28.0 else "context_block"
             has_dome = False
             facing = "east"
 
-        buildings.append({
+        b_entry = {
             "id": wid,
             "name": name,
             "style": style,
@@ -310,7 +503,10 @@ def main():
             "poly": [[round(p[0], 2), round(p[1], 2)] for p in pts],
             "bbox": [round(x0, 2), round(y0, 2), round(x1, 2), round(y1, 2)],
             "center": [round(cx, 2), round(cy, 2)],
-        })
+        }
+        if ele_val is not None:
+            b_entry["ele"] = round(ele_val, 2)
+        buildings.append(b_entry)
 
     # 6 missing NW academic buildings west of 英林讲堂 (verified in audit_north.jpg)
     missing_nw_specs = [
@@ -544,22 +740,60 @@ def main():
         key=lambda p: p[1],
     )
 
+    # Jialu Branch River (贾鲁支河/魏河): ~52m clean CCW ribbon tracing way/525008634 north/NE of campus
+    canal_raw = way_pts(525008634)
+    canal_seg_pts = []
+    if len(canal_raw) >= 2:
+        clipped_canal = clip_polyline_rect(canal_raw, -1600.0, 716.0, -1000.0, 1180.0)
+        if clipped_canal:
+            # Pick the main north/NE branch passing north of campus
+            canal_seg_pts = max(clipped_canal, key=lambda ch: sum(math.hypot(ch[i+1][0]-ch[i][0], ch[i+1][1]-ch[i][1]) for i in range(len(ch)-1)))
+    if len(canal_seg_pts) < 2:
+        canal_seg_pts = [[-600.0, 1180.0], [307.9, 716.4], [716.0, 400.4]]
+    river_ribbon = make_river_ribbon(canal_seg_pts, half_width=26.0)
+    jialu_river_poly = clip_polygon_rect(river_ribbon, -1420.0, 719.0, -1000.0, 1020.0)
+    if len(jialu_river_poly) >= 3:
+        assert is_simple_polygon(jialu_river_poly), "jialu_branch_river polygon self-intersects"
+        jialu_river_poly = [[round(p[0], 2), round(p[1], 2)] for p in jialu_river_poly]
+
+    # East Pond (way/925820309) clipped cleanly to wide bounds
+    east_pond_raw = clean_ring(way_pts(925820309))
+    east_pond_poly = clip_polygon_rect(east_pond_raw, -1420.0, 960.0, -1000.0, 1020.0)
+    if len(east_pond_poly) >= 3:
+        assert is_simple_polygon(east_pond_poly), "east_pond polygon self-intersects"
+        east_pond_poly = [[round(p[0], 2), round(p[1], 2)] for p in east_pond_poly]
+
     waters = [
         {"id": "south_lake", "name": "南湖", "tint": "jade", "poly": south_lake_poly, "islands": [sl_island]},
         {"id": "central_basin", "name": "中央镜湖", "tint": "mirror", "poly": central_basin_poly, "islands": [mirror_island]},
         {"id": "reflecting_canal", "name": "繁塔西水渠", "tint": "canal", "poly": reflecting_canal_poly, "islands": []},
         {"id": "longzi_lake", "name": "龙子湖", "tint": "lake", "poly": [[round(p[0], 2), round(p[1], 2)] for p in longzi_clipped], "islands": [longzi_island] if len(longzi_island) >= 4 else []},
     ]
+    if len(jialu_river_poly) >= 4:
+        waters.append({"id": "jialu_branch_river", "name": "贾鲁支河/魏河", "tint": "river", "poly": jialu_river_poly, "islands": []})
+    if len(east_pond_poly) >= 4:
+        waters.append({"id": "east_pond", "name": "东四环水塘", "tint": "lake", "poly": east_pond_poly, "islands": []})
 
     cultural_hill = {
         "name": "文化山",
-        "peak_height": 17.5,
+        "peak_height": 18.2,
         "ridge": [
-            [-142.0, 212.0, 6.0, 32.0], [-140.0, 265.0, 12.0, 36.0], [-128.0, 325.0, 15.5, 42.0],
-            [-95.0, 376.0, 17.2, 46.0], [-35.0, 396.0, 17.5, 48.0], [28.0, 396.0, 16.8, 46.0],
-            [86.0, 386.0, 15.5, 44.0], [138.0, 360.0, 13.5, 40.0], [178.0, 320.0, 9.5, 34.0], [210.0, 282.0, 5.5, 28.0],
+            [-142.0, 212.0, 6.2, 32.0], [-140.0, 265.0, 12.5, 36.0], [-128.0, 325.0, 16.1, 42.0],
+            [-95.0, 376.0, 17.9, 46.0], [-35.0, 396.0, 18.2, 48.0], [28.0, 396.0, 17.5, 46.0],
+            [86.0, 386.0, 16.1, 44.0], [138.0, 360.0, 14.0, 40.0], [178.0, 320.0, 9.9, 34.0], [210.0, 282.0, 5.7, 28.0],
         ],
         "flatten_rects": [[8.0, 200.0, 140.0, 312.0]],
+        "summitPlatform": {"cx": -12.0, "cy": 392.0, "r": 11.0},
+        "stairs": [
+            [[42.0, 306.0], [18.0, 348.0], [-6.0, 383.0]],
+            [[132.0, 355.0], [86.0, 378.0], [2.0, 390.0]],
+        ],
+        "retainingArcs": [
+            # Curved stone retaining wall north of Library flank facing lower Cultural Hill slope
+            [[14.0, 304.0], [34.0, 312.0], [58.0, 317.0], [84.0, 317.0], [110.0, 312.0], [132.0, 302.0]],
+            # Lower west flank curved retaining wall hugging mountain trail above Mirror Lake NW
+            [[-122.0, 268.0], [-116.0, 290.0], [-102.0, 312.0], [-82.0, 330.0], [-56.0, 342.0]],
+        ],
     }
 
     cable_bridge = {
@@ -628,15 +862,16 @@ def main():
         pts = way_pts(wid)
         if len(pts) < 2:
             continue
-        if not any(-1000 <= p[0] <= 660 and -620 <= p[1] <= 680 for p in pts):
+        chains = clip_polyline_rect(pts, -1420.0, 950.0, -1000.0, 1000.0)
+        if not chains:
             continue
-        simp = dp_simplify(pts, eps=1.6)
-        if len(simp) < 2:
-            continue
-        rpts = [[round(p[0], 1), round(p[1], 1)] for p in simp]
-
         if ht in ("footway", "path"):
-            footways.append({"id": wid, "kind": "osm_" + ht, "width": 2.8, "pts": rpts})
+            if not any(-1000.0 <= p[0] <= 660.0 and -620.0 <= p[1] <= 680.0 for ch in chains for p in ch):
+                continue
+            for ch in chains:
+                simp = dp_simplify(ch, eps=1.6)
+                if len(simp) >= 2:
+                    footways.append({"id": wid, "kind": "osm_" + ht, "width": 2.8, "pts": [[round(p[0], 1), round(p[1], 1)] for p in simp]})
         elif ht == "service":
             if t.get("service") == "parking_aisle":
                 tier, width = "parking_aisle", 4.8
@@ -644,10 +879,63 @@ def main():
                 tier, width = "campus_main", 8.8
             else:
                 tier, width = "campus_lane", 6.2
-            roads.append({"id": wid, "type": ht, "tier": tier, "name": t.get("name", ""), "width": width, "pts": rpts})
+            for ch in chains:
+                simp = dp_simplify(ch, eps=1.6)
+                if len(simp) >= 2:
+                    roads.append({"id": wid, "type": ht, "tier": tier, "name": t.get("name", ""), "width": width, "pts": [[round(p[0], 1), round(p[1], 1)] for p in simp]})
         elif ht in ROAD_TIERS:
             tier, width = ROAD_TIERS[ht]
-            roads.append({"id": wid, "type": ht, "tier": tier, "name": t.get("name", ""), "width": width, "pts": rpts})
+            for ch in chains:
+                if not any(-1420.0 <= p[0] <= 920.0 and -1000.0 <= p[1] <= 1000.0 for p in ch):
+                    continue
+                simp = dp_simplify(ch, eps=1.6)
+                if len(simp) >= 2:
+                    roads.append({"id": wid, "type": ht, "tier": tier, "name": t.get("name", ""), "width": width, "pts": [[round(p[0], 1), round(p[1], 1)] for p in simp]})
+
+    # Elevated viaducts / river bridges (bridge=yes or layer=1 arterial/river crossings)
+    # Skip 524620479 & 524620511 (Ping'an Ave bridge over Longzi Lake) since hero cableBridge renders it.
+    VIADUCT_SKIP_IDS = {524620479, 524620511}
+    VIADUCT_TYPES = {"trunk", "motorway", "trunk_link", "motorway_link", "secondary", "tertiary"}
+    viaducts = []
+    for wid, w in sorted(ways.items()):
+        if wid in VIADUCT_SKIP_IDS:
+            continue
+        t = w.get("tags", {})
+        ht = t.get("highway")
+        if ht not in VIADUCT_TYPES:
+            continue
+        is_elev = (t.get("bridge") == "yes") or (str(t.get("layer", "")) in ("1", "2"))
+        if not is_elev:
+            continue
+        pts = way_pts(wid)
+        chains = clip_polyline_rect(pts, -1420.0, 950.0, -1000.0, 1000.0)
+        for ch in chains:
+            if len(ch) < 2:
+                continue
+            seg_len = sum(math.hypot(ch[i + 1][0] - ch[i][0], ch[i + 1][1] - ch[i][1]) for i in range(len(ch) - 1))
+            if seg_len < 12.0:
+                continue
+            simp = dp_simplify(ch, eps=1.2)
+            rpts = [[round(p[0], 1), round(p[1], 1)] for p in simp]
+            if ht in ("trunk", "motorway"):
+                width = 14.0 if t.get("oneway") == "yes" else 20.0
+                deck_z = 7.5
+            elif ht in ("trunk_link", "motorway_link"):
+                width = 12.0
+                deck_z = 7.5
+            else:
+                width = 12.0
+                deck_z = 3.8
+            vname = t.get("name", "") or ("河道跨桥" if ht == "tertiary" else f"{ht}_viaduct")
+            viaducts.append({
+                "id": wid,
+                "name": vname,
+                "highway": ht,
+                "pts": rpts,
+                "width": width,
+                "deck_z": deck_z,
+                "pier_spacing": 32.0,
+            })
 
     # Add curated pedestrian-only walkways & trails (distinct pale-stone pavers!)
     curated_footways = [
@@ -701,13 +989,112 @@ def main():
         {"name": "第二餐厅东广场", "rect": [404.7, 173.5, 418.5, 212.2]},
     ]
 
-    # Real parking lots (explicit painted bay stripes in Blender!)
+    # Real parking lots: keep 4 curated lots and recover ALL non-overlapping OSM amenity=parking lots inside [-600..600, -500..620]
     parking_lots = [
         {"name": "英林讲堂东侧停车场", "rect": [56.0, 422.0, 148.0, 558.0], "bays": 4},
-        {"name": "东区公寓西侧停车场", "rect": [334.0, -82.0, 406.0, -42.0], "bays": 3},
-        {"name": "第一实验楼西停车场", "rect": [-480.0, -189.0, -268.0, -162.0], "bays": 2},
-        {"name": "西区北停车场A", "rect": [-266.0, 358.0, -232.0, 446.0], "bays": 2},
+        {"name": "东区公寓西侧停车场", "osmId": 968054839, "rect": [334.0, -82.0, 406.0, -42.0], "bays": 3},
+        {"name": "第一实验楼西停车场", "osmId": 968054833, "rect": [-480.0, -189.0, -268.0, -162.0], "bays": 2},
+        {"name": "西区北停车场A", "osmId": 968054835, "rect": [-266.0, 358.0, -232.0, 446.0], "bays": 2},
     ]
+    west_pk_idx = 0
+    for wid, w in sorted(ways.items()):
+        t = w.get("tags", {})
+        if t.get("amenity") != "parking":
+            continue
+        pts = clean_ring(way_pts(wid))
+        if len(pts) < 3:
+            continue
+        x0, x1, y0, y1 = bbox(pts)
+        cx, cy = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+        if not (-600.0 <= cx <= 600.0 and -500.0 <= cy <= 620.0):
+            continue
+        cand_rect = [round(x0, 1), round(y0, 1), round(x1, 1), round(y1, 1)]
+        if any(pk.get("osmId") == wid or rects_overlap(cand_rect, pk["rect"], pad=-2.0) for pk in parking_lots):
+            continue
+        west_pk_idx += 1
+        short_dim = min(x1 - x0, y1 - y0)
+        bays = max(1, min(4, int(round(short_dim / 12.5))))
+        p_name = t.get("name", "") or f"西生活区停车场_{west_pk_idx}"
+        parking_lots.append({"name": p_name, "osmId": wid, "rect": cand_rect, "bays": bays})
+
+    # Road intersections among arterial & campus_main roads inside [-620..620, -490..640]
+    junc_roads = [r for r in roads if r["tier"] in ("arterial", "campus_main")]
+    raw_hits = []
+    for i in range(len(junc_roads)):
+        r1 = junc_roads[i]
+        p1 = r1["pts"]
+        for j in range(i + 1, len(junc_roads)):
+            r2 = junc_roads[j]
+            if r1["id"] == r2["id"]:
+                continue
+            p2 = r2["pts"]
+            # Quick bbox reject
+            b1 = bbox(p1)
+            b2 = bbox(p2)
+            if b1[1] + 10.0 < b2[0] or b2[1] + 10.0 < b1[0] or b1[3] + 10.0 < b2[2] or b2[3] + 10.0 < b1[2]:
+                continue
+            found_pts = []
+            for a_i in range(len(p1) - 1):
+                a, b = p1[a_i], p1[a_i + 1]
+                for b_i in range(len(p2) - 1):
+                    c, d = p2[b_i], p2[b_i + 1]
+                    ix = seg_seg_intersection(a, b, c, d)
+                    if ix is not None:
+                        found_pts.append(ix)
+            if not found_pts:
+                # Check near-miss vertices/segments within 10 m
+                best_d = 10.01
+                best_pt = None
+                for v in p1:
+                    for b_i in range(len(p2) - 1):
+                        dist = point_to_seg_dist(v[0], v[1], p2[b_i][0], p2[b_i][1], p2[b_i + 1][0], p2[b_i + 1][1])
+                        if dist < best_d:
+                            best_d = dist
+                            best_pt = v
+                for v in p2:
+                    for a_i in range(len(p1) - 1):
+                        dist = point_to_seg_dist(v[0], v[1], p1[a_i][0], p1[a_i][1], p1[a_i + 1][0], p1[a_i + 1][1])
+                        if dist < best_d:
+                            best_d = dist
+                            best_pt = v
+                if best_pt is not None:
+                    found_pts.append(best_pt)
+            for hp in found_pts:
+                if -620.0 <= hp[0] <= 620.0 and -490.0 <= hp[1] <= 640.0:
+                    has_main = (r1["tier"] == "campus_main") or (r2["tier"] == "campus_main")
+                    max_w = max(r1["width"], r2["width"])
+                    raw_hits.append((hp[0], hp[1], has_main, max_w, {r1["id"], r2["id"]}))
+
+    # Cluster nearby hits (<=10m) then deduplicate to >=28m spacing
+    clusters = []
+    for hx, hy, has_main, max_w, rids in raw_hits:
+        merged = False
+        for cl in clusters:
+            if math.hypot(hx - cl["x"], hy - cl["y"]) <= 10.0:
+                n_prev = cl["n"]
+                cl["x"] = (cl["x"] * n_prev + hx) / (n_prev + 1)
+                cl["y"] = (cl["y"] * n_prev + hy) / (n_prev + 1)
+                cl["n"] = n_prev + 1
+                cl["crosswalk"] = cl["crosswalk"] or has_main
+                cl["max_w"] = max(cl["max_w"], max_w)
+                cl["rids"].update(rids)
+                merged = True
+                break
+        if not merged:
+            clusters.append({"x": hx, "y": hy, "n": 1, "crosswalk": has_main, "max_w": max_w, "rids": set(rids)})
+
+    clusters.sort(key=lambda c: (not c["crosswalk"], -len(c["rids"]), -c["max_w"]))
+    intersections = []
+    for cl in clusters:
+        if any(math.hypot(cl["x"] - it["x"], cl["y"] - it["y"]) < 28.0 for it in intersections):
+            continue
+        rad = max(7.5, min(12.5, round(cl["max_w"] * 0.72, 1)))
+        intersections.append({
+            "x": round(cl["x"], 1),
+            "y": round(cl["y"], 1),
+            "r": rad,
+            "crosswalk": bool(cl["crosswalk"]),
+        })
 
     # Low clipped boxwood hedge borders (artificial Central Axis straight hedges removed per photo-7.jpg!)
     hedges = [
@@ -738,6 +1125,14 @@ def main():
         # Fanta Blue Reflecting Canal twin balustrade walls
         [[98.0, -142.0], [98.0, 8.0]],
         [[123.0, -142.0], [123.0, 8.0]],
+    ]
+
+    # v6 white-pier wrought-iron perimeter fence segments flanking South Gate frontage
+    # Keep clear of South Gate plaza [36..110], South Lake (y>=-416), 平安大道, and east service gate (x~214..228)
+    perimeter_fences = [
+        [[-210.0, -436.0], [36.0, -436.0]],
+        [[110.0, -436.0], [206.0, -424.0]],
+        [[230.0, -421.0], [415.0, -397.5]],
     ]
 
     # --- COLLISION EXCLUSION HELPERS (uses exact wings so dorm courtyards stay open!) ---
@@ -830,6 +1225,229 @@ def main():
             if x0 <= x <= x1 and y0 <= y <= y1:
                 return True
         return False
+
+    # --- v6 GROUND PARCELS (verified clear of water/roads/buildings) ---
+    def rect_touches_water(rc, pad=0.6):
+        x0, y0, x1, y1 = rc
+        mx, my = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+        for px_t, py_t in (
+            (x0, y0), (x1, y0), (x1, y1), (x0, y1),
+            (mx, y0), (mx, y1), (x0, my), (x1, my), (mx, my),
+        ):
+            if inside_any_water(px_t, py_t, pad=pad):
+                return True
+        return False
+
+    # 1. Building aprons (+2.4 m stone plinth pads)
+    building_aprons = []
+    seen_apron_keys = set()
+
+    def add_apron(rect, pad=2.4):
+        rc = [round(rect[0] - pad, 1), round(rect[1] - pad, 1), round(rect[2] + pad, 1), round(rect[3] + pad, 1)]
+        key = (round(rc[0]), round(rc[1]), round(rc[2]), round(rc[3]))
+        if key in seen_apron_keys:
+            return
+        if rect_touches_water(rc, pad=0.6):
+            return
+        seen_apron_keys.add(key)
+        building_aprons.append(rc)
+
+    for _, hspec in hero_landmarks.items():
+        add_apron(hspec["bbox"], pad=2.4)
+    for dw in east_district["dormWings"]:
+        add_apron(dw["rect"], pad=2.4)
+    for gh in east_district["gatehouses"]:
+        add_apron(gh["rect"], pad=2.4)
+    add_apron(east_district["canteen1"]["northBlock"], pad=2.4)
+    add_apron(east_district["canteen1"]["seBlock"], pad=2.4)
+    add_apron(east_district["canteen2"]["mainBlock"], pad=2.4)
+    add_apron(east_district["bathhouse"]["rect"], pad=2.4)
+    add_apron(east_district["logistics"]["rect"], pad=2.4)
+    for b in buildings:
+        if b["style"] in ("nw_academic", "living_block"):
+            add_apron(b["bbox"], pad=2.4)
+
+    # 2. Avenue medians (carved cleanly clear of asphalt roads, South Gate oval, canal, plazas, buildings, water)
+    def sample_blocked_for_median(x, y):
+        if inside_any_water(x, y, pad=2.0):
+            return True
+        if inside_any_building(x, y, pad=1.2):
+            return True
+        if inside_sports_or_parking(x, y, pad=1.0):
+            return True
+        if on_plaza(x, y):
+            return True
+        # South Gate central oval
+        sg = south_gate_oval
+        if ((x - sg["cx"]) / (sg["rx"] + 1.5)) ** 2 + ((y - sg["cy"]) / (sg["ry"] + 1.5)) ** 2 <= 1.0:
+            return True
+        for r in roads:
+            hw = r["width"] * 0.5 + 0.8
+            pts = r["pts"]
+            for i in range(len(pts) - 1):
+                if point_to_seg_dist(x, y, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]) < hw:
+                    return True
+        return False
+
+    def carve_vertical_median(x0, x1, y0, y1, step=2.0, min_len=14.0):
+        out = []
+        mx = (x0 + x1) * 0.5
+        cur_start = None
+        y = y0
+        while y <= y1 + 1e-6:
+            blocked = (
+                sample_blocked_for_median(x0, y)
+                or sample_blocked_for_median(mx, y)
+                or sample_blocked_for_median(x1, y)
+            )
+            if not blocked:
+                if cur_start is None:
+                    cur_start = y
+            else:
+                if cur_start is not None:
+                    seg_end = y - step
+                    if seg_end - cur_start >= min_len:
+                        out.append([round(x0, 1), round(cur_start + 1.0, 1), round(x1, 1), round(seg_end - 1.0, 1)])
+                    cur_start = None
+            y += step
+        if cur_start is not None and (y1 - cur_start) >= min_len:
+            out.append([round(x0, 1), round(cur_start + 1.0, 1), round(x1, 1), round(y1 - 1.0, 1)])
+        return out
+
+    def carve_horizontal_median(x0, x1, y0, y1, step=2.0, min_len=14.0):
+        out = []
+        my = (y0 + y1) * 0.5
+        cur_start = None
+        x = x0
+        while x <= x1 + 1e-6:
+            blocked = (
+                sample_blocked_for_median(x, y0)
+                or sample_blocked_for_median(x, my)
+                or sample_blocked_for_median(x, y1)
+            )
+            if not blocked:
+                if cur_start is None:
+                    cur_start = x
+            else:
+                if cur_start is not None:
+                    seg_end = x - step
+                    if seg_end - cur_start >= min_len:
+                        out.append([round(cur_start + 1.0, 1), round(y0, 1), round(seg_end - 1.0, 1), round(y1, 1)])
+                    cur_start = None
+            x += step
+        if cur_start is not None and (x1 - cur_start) >= min_len:
+            out.append([round(cur_start + 1.0, 1), round(y0, 1), round(x1 - 1.0, 1), round(y1, 1)])
+        return out
+
+    avenue_medians = []
+    # Central Axis inner & outer green lawn strips (clear of twin promenades, canal & cross roads)
+    avenue_medians.extend(carve_vertical_median(56.2, 59.0, -392.0, 44.0))
+    avenue_medians.extend(carve_vertical_median(88.5, 91.3, -392.0, 44.0))
+    avenue_medians.extend(carve_vertical_median(38.0, 51.5, -392.0, 44.0))
+    avenue_medians.extend(carve_vertical_median(94.5, 108.0, -392.0, -190.0))
+    # East Dorm Blvd lawn strips (shifted subtly outside asphalt [418..429], clear of Canteen 1/2 forecourts)
+    avenue_medians.extend(carve_vertical_median(414.2, 417.0, -192.0, 358.0))
+    avenue_medians.extend(carve_vertical_median(429.8, 432.6, -192.0, 358.0))
+    # 求是南路 flanking green strips (north & south sides)
+    avenue_medians.extend(carve_horizontal_median(-230.0, 310.0, -312.5, -309.2))
+    avenue_medians.extend(carve_horizontal_median(-230.0, 310.0, -326.0, -322.5))
+
+    # 3. Park mounds (6 organic rolling lawn mounds) & 2 circular stone restPads
+    park_mounds = [
+        [-162.0, -52.0, 22.0, 18.0, 0.72],   # Central Park west meadow
+        [-58.0, -138.0, 24.0, 18.0, 0.68],   # Central Park SE meadow
+        [-44.0, -34.0, 25.0, 19.0, 0.82],    # Central Park north-central hillock
+        [-172.0, -104.0, 16.0, 16.0, 0.60],  # Central Park SW grove mound
+        [-186.0, -334.0, 15.0, 9.0, 0.45],   # South Lake Garden NW lawn mound
+        [-64.0, -427.0, 18.0, 6.5, 0.42],    # South Lake Garden south bank berm
+    ]
+    rest_pads = [
+        {"cx": -60.0, "cy": -80.0, "r": 5.8, "benches": 4, "zone": "central_park"},
+        {"cx": 21.0, "cy": -382.0, "r": 5.2, "benches": 4, "zone": "south_lake_garden"},
+    ]
+
+    # 4. West 18F living district landscaped courtyards + internal walkway polylines
+    west_towers = [b for b in buildings if b["style"] == "living_block"]
+    west_lawns = []
+    west_walks = []
+
+    def rect_clear_west(rc):
+        x0, y0, x1, y1 = rc
+        if x0 < -555.0 or x1 > -210.0 or y0 < -160.0 or y1 > 445.0:
+            return False
+        for b in west_towers:
+            if rects_overlap(rc, b["bbox"], pad=2.5):
+                return False
+        for pk in parking_lots:
+            if rects_overlap(rc, pk["rect"], pad=2.0):
+                return False
+        mx, my = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+        for sx, sy in ((x0, y0), (x1, y0), (x1, y1), (x0, y1), (mx, my), (mx, y0), (mx, y1)):
+            if inside_any_water(sx, sy, pad=2.0) or inside_any_building(sx, sy, pad=2.5):
+                return False
+            for r in roads:
+                hw = r["width"] * 0.5 + 1.4
+                pts = r["pts"]
+                for i in range(len(pts) - 1):
+                    if point_to_seg_dist(sx, sy, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]) < hw:
+                        return False
+        return True
+
+    for i in range(len(west_towers)):
+        a = west_towers[i]["bbox"]
+        for j in range(len(west_towers)):
+            if i == j:
+                continue
+            b = west_towers[j]["bbox"]
+            if b[1] <= a[3]:
+                continue
+            gap = b[1] - a[3]
+            if not (18.0 <= gap <= 68.0):
+                continue
+            ox0 = max(a[0], b[0])
+            ox1 = min(a[2], b[2])
+            if ox1 - ox0 < 24.0:
+                continue
+            # Ensure no third tower sits directly between a and b
+            mid_rect = [ox0 + 4.0, a[3] + 3.5, ox1 - 4.0, b[1] - 3.5]
+            if any(rects_overlap(mid_rect, c["bbox"], pad=2.0) for k, c in enumerate(west_towers) if k not in (i, j)):
+                continue
+            if mid_rect[2] - mid_rect[0] < 18.0 or mid_rect[3] - mid_rect[1] < 10.0:
+                continue
+            if any(rects_overlap(mid_rect, ex, pad=-1.0) for ex in west_lawns):
+                continue
+            if not rect_clear_west(mid_rect):
+                continue
+            rc_round = [round(v, 1) for v in mid_rect]
+            west_lawns.append(rc_round)
+            ym = round((rc_round[1] + rc_round[3]) * 0.5, 1)
+            west_walks.append([[round(rc_round[0] - 2.0, 1), ym], [round(rc_round[2] + 2.0, 1), ym]])
+
+    # 5. NW Academic courtyard plaza rects & inset lawn beds (clear of missing_nw_specs buildings)
+    nw_blds = [b["bbox"] for b in buildings if b["style"] == "nw_academic"]
+    nw_plaza_cands = [
+        [-230.0, 573.5, -74.0, 605.5],
+        [-152.5, 488.0, -138.5, 626.0],
+        [-230.0, 513.5, -157.0, 547.5],
+    ]
+    nw_lawn_cands = [
+        [-218.0, 578.5, -162.0, 600.5],
+        [-130.0, 578.5, -80.0, 600.5],
+        [-218.0, 518.5, -166.0, 542.5],
+    ]
+    nw_courtyard = {
+        "plazaRects": [rc for rc in nw_plaza_cands if not any(rects_overlap(rc, bb, pad=1.0) for bb in nw_blds)],
+        "lawnBeds": [rc for rc in nw_lawn_cands if not any(rects_overlap(rc, bb, pad=1.0) for bb in nw_blds)],
+    }
+
+    ground_parcels = {
+        "buildingAprons": building_aprons,
+        "avenueMedians": avenue_medians,
+        "parkMounds": park_mounds,
+        "restPads": rest_pads,
+        "westCourtyards": {"lawns": west_lawns, "walkways": west_walks},
+        "nwCourtyard": nw_courtyard,
+    }
 
     # --- SATELLITE-CANOPY-DRIVEN + AVENUE-ORDERED TREE PLACEMENT ---
     rng = random.Random(20261224)
@@ -1063,16 +1681,19 @@ def main():
 
     full_data = {
         "meta": {
-            "schema": "v5",
+            "schema": "v6",
             "name": "河南农业大学（龙子湖校区）",
             "nameEn": "Henan Agricultural University Longzihu Campus",
             "originLat": LAT0,
             "originLon": LON0,
-            "source": "OSM Overpass + Esri World Imagery Z17/Z18 + 7 Real Campus/Sand-Table Reference Photos",
+            "source": "OSM Overpass (export + wide v6) + AWS Terrarium Z15 DEM + Open-Meteo check + Esri World Imagery Z17 canopy ref + 7 Real Campus/Sand-Table Photos",
             "waterLevelM": 0.0,
             "groundLevelM": 0.0,
+            "elevationDatumAsl": 83.5,
             "satCanopyExtracted": sat_used,
+            "satWallpaperUsed": False,
         },
+        "elevationGrid": elevation_grid,
         "campusBoundary": [[round(p[0], 2), round(p[1], 2)] for p in campus_poly],
         "heroLandmarks": hero_landmarks,
         "eastDistrict": east_district,
@@ -1081,12 +1702,16 @@ def main():
         "southGateOval": south_gate_oval,
         "fantaSouthMeadow": fanta_south_meadow,
         "mirrorLakeBalustrade": mirror_lake_balustrade,
+        "perimeterFences": perimeter_fences,
         "buildings": buildings,
         "waters": waters,
         "boardwalk": boardwalk_pts,
         "sports": sports,
         "plazas": plazas,
         "parkingLots": parking_lots,
+        "intersections": intersections,
+        "viaducts": viaducts,
+        "groundParcels": ground_parcels,
         "hedges": hedges,
         "roads": roads,
         "footways": footways,
@@ -1099,15 +1724,22 @@ def main():
         json.dump(full_data, f, ensure_ascii=False, indent=2)
 
     compact = {
-        "schema": "v5",
+        "schema": "v6",
         "counts": {
             "buildings": len(buildings),
             "dormWings": len(east_district["dormWings"]),
             "gatehouses": len(east_district["gatehouses"]),
+            "waters": len(waters),
+            "viaducts": len(viaducts),
             "roads": len(roads),
+            "intersections": len(intersections),
             "footways": len(footways),
             "plazas": len(plazas),
             "parkingLots": len(parking_lots),
+            "buildingAprons": len(building_aprons),
+            "avenueMedians": len(avenue_medians),
+            "parkMounds": len(park_mounds),
+            "westCourtyards": len(west_lawns),
             "trees": len(trees),
             "lamps": len(lamps),
         },
@@ -1115,13 +1747,16 @@ def main():
     with open(OUT_COMPACT, "w", encoding="utf-8") as f:
         json.dump(compact, f, ensure_ascii=False, separators=(",", ":"))
 
-    from collections import Counter
     rt = Counter(r["tier"] for r in roads)
-    print(f"[v5] Roads: {len(roads)} {dict(rt)} | Footways: {len(footways)}")
-    print(f"[v5] East Dorm wings: {len(east_district['dormWings'])} | Gatehouses: {len(east_district['gatehouses'])} | Gardens: {len(east_district['courtyardGardens'])}")
-    print(f"[v5] Plazas: {len(plazas)} | ParkingLots: {len(parking_lots)} | Hedges: {len(hedges)}")
-    print(f"[v5] Trees: {len(trees)} (max={args.max_trees}, sat_canopy={sat_used}) | Lamps: {len(lamps)}")
-    print(f"[v5] Full JSON: {os.path.getsize(OUT_FULL)/1024:.1f} KB")
+    cw_count = sum(1 for it in intersections if it["crosswalk"])
+    print(f"[v6] Waters: {len(waters)} ({', '.join(w['id'] for w in waters)}) | Viaducts: {len(viaducts)}")
+    print(f"[v6] Buildings: {len(buildings)} (inCampus={sum(1 for b in buildings if b['inCampus'])}, context={sum(1 for b in buildings if not b['inCampus'])})")
+    print(f"[v6] Roads: {len(roads)} {dict(rt)} | Intersections: {len(intersections)} (crosswalks={cw_count}) | Footways: {len(footways)}")
+    print(f"[v6] East Dorm wings: {len(east_district['dormWings'])} | Gatehouses: {len(east_district['gatehouses'])} | Gardens: {len(east_district['courtyardGardens'])}")
+    print(f"[v6] Plazas: {len(plazas)} | ParkingLots: {len(parking_lots)} | Hedges: {len(hedges)} | Fences: {len(perimeter_fences)}")
+    print(f"[v6] GroundParcels: aprons={len(building_aprons)}, medians={len(avenue_medians)}, mounds={len(park_mounds)}, restPads={len(rest_pads)}, westCourtyards={len(west_lawns)}, nwPlaza={len(nw_courtyard['plazaRects'])}/lawn={len(nw_courtyard['lawnBeds'])}")
+    print(f"[v6] Trees: {len(trees)} (max={args.max_trees}, sat_canopy={sat_used}) | Lamps: {len(lamps)}")
+    print(f"[v6] Full JSON: {os.path.getsize(OUT_FULL)/1024:.1f} KB | Compact JSON: {os.path.getsize(OUT_COMPACT)} B")
 
 
 if __name__ == "__main__":
